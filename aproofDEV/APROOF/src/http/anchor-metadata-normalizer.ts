@@ -10,11 +10,12 @@ export type CanonicalAnchorMetadata = {
   tx_signature: string | null;
   explorer_url: string | null;
   wallet_public_key: string | null;
-  status: "pending" | "confirmed" | "failed" | "mocked" | "disabled";
+  status: "pending" | "confirmed" | "failed" | "mocked" | "disabled" | "confirmation_pending";
   confirmation_status: string | null;
   anchored_at: string | null;
   created_at: string | null;
   error_message: string | null;
+  failure_step: string | null;
 };
 
 type LooseInput = Record<string, unknown> | null | undefined;
@@ -36,7 +37,7 @@ function asStringArray(v: unknown): string[] {
 function deriveStatus(
   input: LooseInput,
   defaults?: { anchoringEnabled?: boolean },
-): "pending" | "confirmed" | "failed" | "mocked" | "disabled" {
+): "pending" | "confirmed" | "failed" | "mocked" | "disabled" | "confirmation_pending" {
   const i = input ?? {};
   const explicit = asString(i.status);
   if (
@@ -44,7 +45,8 @@ function deriveStatus(
     explicit === "confirmed" ||
     explicit === "failed" ||
     explicit === "mocked" ||
-    explicit === "disabled"
+    explicit === "disabled" ||
+    explicit === "confirmation_pending"
   ) {
     return explicit;
   }
@@ -53,9 +55,16 @@ function deriveStatus(
   const mode = asString(i.anchor_mode) ?? (defaults?.anchoringEnabled ? "solana-devnet" : "mock");
   const anchorStatus = asString(i.anchor_status);
   if (anchorStatus === "anchor_failed") return "failed";
+  if (anchorStatus === "confirmation_pending") return "confirmation_pending";
   if (mode === "solana-devnet") {
+    if (!hasTx) {
+      if (asString(i.error_message)) return "failed";
+      return "pending";
+    }
     if (anchorStatus === "anchored") return "confirmed";
-    if (anchorStatus === "batched") return "pending";
+    if (anchorStatus === "batched" || anchorStatus === "anchor_pending" || anchorStatus === "pending") {
+      return "pending";
+    }
   }
   if (asString(i.error_message)) return "failed";
   if (mode === "disabled") return "disabled";
@@ -81,19 +90,21 @@ export function normalizeAnchorMetadata(
     rawMode === "solana-devnet" || rawMode === "sandbox" || rawMode === "mock" || rawMode === "disabled"
       ? rawMode
       : (rawNetwork === "solana-devnet" ? "solana-devnet" : "mock");
-  const network =
-    anchor_mode === "solana-devnet"
-      ? "solana-devnet"
-      : anchor_mode === "sandbox"
-        ? "sandbox"
+  const realDevnet = anchor_mode === "solana-devnet" && Boolean(tx_signature);
+  const network = realDevnet
+    ? "solana-devnet"
+    : rawNetwork === "solana-sandbox" || anchor_mode === "sandbox"
+      ? "solana-sandbox"
+      : anchor_mode === "solana-devnet" || rawNetwork === "solana-devnet"
+        ? "solana-devnet"
         : anchor_mode === "disabled"
-          ? "sandbox"
+          ? "solana-sandbox"
           : "mock";
-  const cluster = anchor_mode === "solana-devnet" ? (asString(i.cluster) ?? "devnet") : null;
+  const cluster = realDevnet ? (asString(i.cluster) ?? "devnet") : null;
   const explorer_url_raw = asString(i.explorer_url) ?? asString(i.anchor_explorer_url);
   const wallet_public_key_raw = asString(i.wallet_public_key) ?? asString(i.anchor_wallet_public_key);
-  const explorer_url = anchor_mode === "solana-devnet" && tx_signature ? explorer_url_raw : null;
-  const wallet_public_key = anchor_mode === "solana-devnet" && tx_signature ? wallet_public_key_raw : null;
+  const explorer_url = realDevnet ? explorer_url_raw : null;
+  const wallet_public_key = realDevnet ? wallet_public_key_raw : null;
   return {
     anchor_id,
     batch_id,
@@ -111,5 +122,6 @@ export function normalizeAnchorMetadata(
     anchored_at,
     created_at: asString(i.created_at),
     error_message: asString(i.error_message) ?? asString(i.anchor_error_message),
+    failure_step: asString(i.failure_step) ?? asString(i.anchor_failure_step),
   };
 }

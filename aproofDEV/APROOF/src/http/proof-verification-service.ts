@@ -4,7 +4,7 @@ import { anchorBatchItems, anchorBatches, canonicalEvents, proofUnits } from "..
 import { mvpAnchorBatchHashes, proofDigest } from "../protocol/anchor-batch-hash.js";
 import { normalizeAnchorMetadata } from "./anchor-metadata-normalizer.js";
 
-export type ProofVerificationStatus = "valid" | "invalid" | "not_anchored" | "error";
+export type ProofVerificationStatus = "valid" | "invalid" | "not_anchored" | "local_valid" | "error";
 
 export type ProofVerificationResponse = {
   proof_id: string;
@@ -23,6 +23,19 @@ export type ProofVerificationResponse = {
   mismatch_reason: string | null;
   error_message: string | null;
 };
+
+function hasVerifiableSolanaDevnetAttestation(batch: {
+  anchorMode: string | null;
+  txSignature: string | null;
+  txRef: string | null;
+  status: string;
+}): boolean {
+  if (batch.anchorMode !== "solana-devnet") return true;
+  const tx = (batch.txSignature ?? batch.txRef)?.trim();
+  if (!tx) return false;
+  if (batch.status === "failed") return false;
+  return true;
+}
 
 function baseResponse(input: {
   proofId: string;
@@ -197,6 +210,14 @@ export async function verifyStoredProofById(
   }
 
   if (response.computed_root_hash === response.anchored_root_hash) {
+    const devnetWriter = batch.anchorMode === "solana-devnet";
+    const chainAttested = hasVerifiableSolanaDevnetAttestation(batch);
+    const normFailed = canonicalAnchor.status === "failed";
+    if (devnetWriter && (!chainAttested || normFailed)) {
+      response.verification_status = "local_valid";
+      response.mismatch_reason = "CHAIN_ATTESTATION_UNAVAILABLE";
+      return response;
+    }
     response.verification_status = "valid";
     return response;
   }

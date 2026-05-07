@@ -39,6 +39,10 @@ import type { ProductAngleResult, ProductProof, AngleStatus } from "./product-pr
  * Returns the angle unchanged if no semantic contradiction is detected.
  */
 export function resolveAngleOutcomeSemantics(angle: ProductAngleResult): ProductAngleResult {
+  if (angle.metadata?.qvac_hardwired_baseline === true) {
+    return angle;
+  }
+
   const baselineMissing =
     angle.baseline_status === BASELINE_STATUS.MISSING ||
     angle.baseline_status === BASELINE_STATUS.INSUFFICIENT ||

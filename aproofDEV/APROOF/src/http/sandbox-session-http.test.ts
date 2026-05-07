@@ -196,4 +196,61 @@ describe("POST /sandbox/reset", () => {
     },
     30_000,
   );
+
+  it(
+    "QVAC prepare_only reset clears events but keeps the QVAC subject ready",
+    async () => {
+      const { client, db } = await openPgliteMemory();
+      const prevGuard = process.env.APROOF_REQUIRE_DEVNET_FOR_DEMO;
+      process.env.APROOF_REQUIRE_DEVNET_FOR_DEMO = "0";
+      try {
+        const app = buildServer(db);
+        const session = await app.inject({
+          method: "POST",
+          url: "/sandbox/session",
+          payload: { template: "qvac_sandbox_demo" },
+        });
+        expect(session.statusCode).toBe(201);
+        const setCookie = session.headers["set-cookie"];
+        const cookieStr = Array.isArray(setCookie) ? setCookie[0] : setCookie;
+        const sessionCookie = cookieStr!.split(";")[0]!;
+        const sessionBody = JSON.parse(session.payload) as { primary_subject_id: string };
+        const subjectId = sessionBody.primary_subject_id;
+
+        const afterRun = await app.inject({
+          method: "GET",
+          url: `/subjects/${subjectId}/overview`,
+          headers: { cookie: sessionCookie },
+        });
+        expect(afterRun.statusCode).toBe(200);
+        expect(
+          (JSON.parse(afterRun.payload) as { status_strip?: { total_events?: number } }).status_strip?.total_events,
+        ).toBe(0);
+
+        const resetPrep = await app.inject({
+          method: "POST",
+          url: "/sandbox/reset",
+          headers: { cookie: sessionCookie, "content-type": "application/json" },
+          payload: { template: "qvac_sandbox_demo", prepare_only: true },
+        });
+        expect(resetPrep.statusCode).toBe(200);
+
+        const afterPrepare = await app.inject({
+          method: "GET",
+          url: `/subjects/${subjectId}/overview`,
+          headers: { cookie: sessionCookie },
+        });
+        expect(afterPrepare.statusCode).toBe(200);
+        expect(
+          (JSON.parse(afterPrepare.payload) as { status_strip?: { total_events?: number } }).status_strip?.total_events,
+        ).toBe(0);
+
+        await app.close();
+      } finally {
+        process.env.APROOF_REQUIRE_DEVNET_FOR_DEMO = prevGuard;
+        await client.close();
+      }
+    },
+    30_000,
+  );
 });

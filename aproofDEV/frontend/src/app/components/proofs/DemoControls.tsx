@@ -1,92 +1,95 @@
-import type { DemoScenarioActionKind } from "../../../constants/demo-scenario";
-import { DEMO_SCENARIO_TEMPLATE } from "../../../constants/demo-curated";
-import type { DemoSandboxAction, SandboxResetInput } from "../../../hooks/useSandboxReset";
+import { QVAC_DEMO_CARD } from "../../../constants/qvac-demo-ui";
+import type { SandboxResetInput } from "../../../hooks/useSandboxReset";
 import { Button } from "../ui/button";
 
-export type { DemoScenarioActionKind };
-
 export function DemoControls({
-  demoRail,
-  runTargeted,
-  runFullReset,
+  runCleanProof,
+  runFailureProof,
+  runRuntimeUpgrade,
+  runResetDemo,
   busy,
   pendingKey,
 }: {
-  demoRail: string;
-  runTargeted: (action: DemoSandboxAction, message: string, kind: DemoScenarioActionKind) => void;
-  runFullReset: () => void;
+  runCleanProof: () => Promise<unknown> | unknown;
+  runFailureProof: () => Promise<unknown> | unknown;
+  runRuntimeUpgrade: () => Promise<unknown> | unknown;
+  runResetDemo: () => void;
   busy: boolean;
   pendingKey: SandboxResetInput | null | undefined;
 }) {
-  const labelFor = (match: SandboxResetInput, idle: string) => {
-    if (!busy || !pendingKey) return idle;
-    if (pendingKey.mode !== match.mode) return idle;
-    if (match.mode === "full" && pendingKey.mode === "full") {
-      return pendingKey.template === match.template ? "Running…" : idle;
+  const resetIdle = "Reset Demo";
+
+  const cleanLabel = (() => {
+    if (!busy || !pendingKey) return "Run Clean Proof";
+    if (pendingKey.mode === "qvac_sandbox" && pendingKey.demo_action === "clean_proof") return "Running…";
+    return "Run Clean Proof";
+  })();
+
+  const failureLabel = (() => {
+    if (!busy || !pendingKey) return "Run Failure Proof";
+    if (pendingKey.mode === "qvac_sandbox" && pendingKey.demo_action === "failure_proof") return "Running…";
+    return "Run Failure Proof";
+  })();
+
+  const upgradeLabel = (() => {
+    if (!busy || !pendingKey) return "Runtime Upgrade";
+    if (pendingKey.mode === "qvac_sandbox" && pendingKey.demo_action === "runtime_upgrade") return "Running…";
+    return "Runtime Upgrade";
+  })();
+
+  const resetLabel = (() => {
+    if (!busy || !pendingKey) return resetIdle;
+    if (pendingKey.mode === "qvac_sandbox" && pendingKey.demo_action === "prepare_only") {
+      return "Resetting…";
     }
-    if (match.mode === "targeted" && pendingKey.mode === "targeted") {
-      return pendingKey.demo_rail === match.demo_rail && pendingKey.demo_action === match.demo_action
-        ? "Running…"
-        : idle;
-    }
-    return idle;
-  };
+    return resetIdle;
+  })();
 
   return (
     <section
-      className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-3"
-      aria-label="Demo scenario controls"
+      className="rounded-xl border border-border bg-card p-4 sm:p-5 space-y-4 border-l-4 border-l-primary/60"
+      aria-label="QVAC sandbox demo"
     >
-      <div>
-        <h2 className="text-sm font-medium text-foreground">Demo controls</h2>
-        <p className="text-xs text-muted-foreground mt-1 max-w-2xl leading-relaxed">
-          Each scenario ingests a real sandbox event. Outcomes above reflect engine proof status—not the label on the
-          button.
+      <div className="space-y-2">
+        <h2 className="text-lg font-semibold text-foreground tracking-tight">{QVAC_DEMO_CARD.title}</h2>
+        <p className="text-sm text-muted-foreground font-medium">{QVAC_DEMO_CARD.subtitle}</p>
+        <p className="text-sm text-muted-foreground leading-relaxed max-w-3xl">{QVAC_DEMO_CARD.description}</p>
+        <p className="text-xs text-muted-foreground border-t border-border/60 pt-3 mt-2">{QVAC_DEMO_CARD.statusLine}</p>
+        <p className="text-[11px] text-muted-foreground leading-relaxed border-t border-border/60 pt-3 mt-2 max-w-3xl">
+          {QVAC_DEMO_CARD.runtimeUpgradeNote}
         </p>
       </div>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          disabled={busy}
-          onClick={() =>
-            void runTargeted("clean_proof", "Clean proof scenario completed.", "clean_proof")
-          }
-        >
-          {labelFor({ mode: "targeted", demo_rail: demoRail, demo_action: "clean_proof" }, "Run Clean Proof")}
+      <div className="flex flex-wrap gap-3 items-center">
+        <Button type="button" size="sm" disabled={busy} onClick={() => void runCleanProof()}>
+          {cleanLabel}
         </Button>
         <Button
           type="button"
           size="sm"
           variant="secondary"
           disabled={busy}
-          onClick={() => void runTargeted("failure", "Failure scenario completed.", "failure")}
+          onClick={() => void runFailureProof()}
         >
-          {labelFor({ mode: "targeted", demo_rail: demoRail, demo_action: "failure" }, "Run Failure")}
+          {failureLabel}
         </Button>
         <Button
           type="button"
           size="sm"
           variant="secondary"
           disabled={busy}
-          onClick={() =>
-            void runTargeted("version_update", "Version update scenario completed.", "version_update")
-          }
+          onClick={() => void runRuntimeUpgrade()}
         >
-          {labelFor(
-            { mode: "targeted", demo_rail: demoRail, demo_action: "version_update" },
-            "Run Version Update",
-          )}
+          {upgradeLabel}
         </Button>
         <Button
           type="button"
           size="sm"
           variant="outline"
+          className="border-destructive/50 text-destructive hover:bg-destructive/10"
           disabled={busy}
-          onClick={() => void runFullReset()}
+          onClick={() => void runResetDemo()}
         >
-          {labelFor({ mode: "full", template: DEMO_SCENARIO_TEMPLATE.resetDefault }, "Reset Demo")}
+          {resetLabel}
         </Button>
       </div>
     </section>

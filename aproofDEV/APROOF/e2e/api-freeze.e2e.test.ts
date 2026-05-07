@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import "dotenv/config";
+import "../src/config/load-env.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const UUID_RE =

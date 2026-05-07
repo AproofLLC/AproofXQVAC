@@ -194,6 +194,82 @@ describe("proof verification service", () => {
     }
   });
 
+  it("returns local_valid when roots match and solana-devnet batch has no tx (status confirmed)", async () => {
+    const fx = await createProofFixture();
+    try {
+      await runSandboxAnchorCoordinatorForSubject(fx.db, {
+        subjectId: fx.subjectId,
+        organizationId: fx.orgId,
+        environmentId: fx.envId,
+      });
+      const [proofRow] = await fx.db
+        .select({ batchId: proofUnits.anchorBatchId })
+        .from(proofUnits)
+        .where(eq(proofUnits.proofId, fx.proofId))
+        .limit(1);
+      const batchId = proofRow?.batchId;
+      expect(batchId).toBeTruthy();
+      await fx.db
+        .update(anchorBatches)
+        .set({
+          anchorMode: "solana-devnet",
+          chainName: "solana-devnet",
+          status: "confirmed",
+          txSignature: null,
+          txRef: null,
+          explorerUrl: null,
+        })
+        .where(eq(anchorBatches.id, batchId!));
+      const res = await verifyStoredProofById(fx.db, {
+        proofId: fx.proofId,
+        organizationId: fx.orgId,
+        environmentId: fx.envId,
+      });
+      expect(res!.verification_status).toBe("local_valid");
+      expect(res!.mismatch_reason).toBe("CHAIN_ATTESTATION_UNAVAILABLE");
+    } finally {
+      await fx.client.close();
+    }
+  });
+
+  it("returns local_valid when batch is solana-devnet but not attested on-chain", async () => {
+    const fx = await createProofFixture();
+    try {
+      await runSandboxAnchorCoordinatorForSubject(fx.db, {
+        subjectId: fx.subjectId,
+        organizationId: fx.orgId,
+        environmentId: fx.envId,
+      });
+      const [proofRow] = await fx.db
+        .select({ batchId: proofUnits.anchorBatchId })
+        .from(proofUnits)
+        .where(eq(proofUnits.proofId, fx.proofId))
+        .limit(1);
+      const batchId = proofRow?.batchId;
+      expect(batchId).toBeTruthy();
+      await fx.db
+        .update(anchorBatches)
+        .set({
+          anchorMode: "solana-devnet",
+          chainName: "solana-devnet",
+          status: "failed",
+          txSignature: null,
+          txRef: null,
+          explorerUrl: null,
+        })
+        .where(eq(anchorBatches.id, batchId!));
+      const res = await verifyStoredProofById(fx.db, {
+        proofId: fx.proofId,
+        organizationId: fx.orgId,
+        environmentId: fx.envId,
+      });
+      expect(res!.verification_status).toBe("local_valid");
+      expect(res!.mismatch_reason).toBe("CHAIN_ATTESTATION_UNAVAILABLE");
+    } finally {
+      await fx.client.close();
+    }
+  });
+
   it("uses existing proof digest and batch hash utilities", async () => {
     const fx = await createProofFixture();
     try {

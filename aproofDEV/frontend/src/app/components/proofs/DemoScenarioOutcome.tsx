@@ -6,9 +6,12 @@ import { classifyEngineProofOutcome, outcomeShortLabel } from "../../../util/dem
 export function DemoScenarioOutcome({
   snapshotStatus,
   lastActionLine,
+  qvacDemo = false,
 }: {
   snapshotStatus: string | null | undefined;
   lastActionLine: string | null;
+  /** QVAC sandbox copy (no generic “demo scenario” phrasing). */
+  qvacDemo?: boolean;
 }) {
   const cls = classifyEngineProofOutcome(snapshotStatus);
   const hasSnapshot = typeof snapshotStatus === "string" && snapshotStatus.trim().length > 0;
@@ -37,11 +40,13 @@ export function DemoScenarioOutcome({
           {hasSnapshot ? "— engine status for this subject" : "— no event ingested yet"}
         </span>
       </div>
-      {lastActionLine ? (
+        {lastActionLine ? (
         <p className="text-xs text-foreground/95 leading-relaxed">{lastActionLine}</p>
       ) : (
         <p className="text-xs text-muted-foreground leading-relaxed">
-          Run a demo scenario below to ingest a fresh event; this line updates with what the proof engine concluded.
+          {qvacDemo
+            ? "Use Run Clean Proof or Run Failure Proof below; this line updates from the latest proof the engine produced for this subject."
+            : "Run a demo scenario below to ingest a fresh event; this line updates with what the proof engine concluded."}
         </p>
       )}
     </div>

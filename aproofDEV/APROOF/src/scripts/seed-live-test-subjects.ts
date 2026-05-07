@@ -2,7 +2,7 @@
  * Extra subjects for PowerShell live tests (after `npm run seed` demo tenant).
  * Fixed UUIDs match scripts/live-ps1/live-common.ps1.
  */
-import "dotenv/config";
+import "../config/load-env.js";
 import type { Db } from "../db/client.js";
 import { createDb } from "../db/client.js";
 import { subjects } from "../db/schema/index.js";

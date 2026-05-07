@@ -5,7 +5,7 @@
  */
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
-import "dotenv/config";
+import "../config/load-env.js";
 import { eq } from "drizzle-orm";
 import type { Db } from "../db/client.js";
 import { createDb } from "../db/client.js";

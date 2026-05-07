@@ -17,6 +17,8 @@ import {
   validateAngleConfig,
   validateAngleKeys,
 } from "../baselines/angle-control.js";
+import { QVAC_SANDBOX_BASELINE } from "../qvac/qvac-sandbox-baseline.js";
+import { isQvacSandboxSubject } from "../qvac/qvac-sandbox-constants.js";
 
 export type BaselineEvidenceSufficiency = "full" | "qualified" | "insufficient";
 
@@ -64,6 +66,58 @@ export type BaselineDetail = {
   metadata: Record<string, unknown>;
 };
 
+export type QvacSandboxBaselineHttpPayload = {
+  baseline_id: string;
+  enforcement_mode: string;
+  subject_external_key: string;
+  environment: string;
+  angles: typeof QVAC_SANDBOX_BASELINE.angles;
+};
+
+export type ListBaselinesForSubjectResult = {
+  baselines: BaselineListItem[];
+  qvac_sandbox_baseline?: QvacSandboxBaselineHttpPayload;
+};
+
+function qvacSandboxBaselineEnvelope(): QvacSandboxBaselineHttpPayload {
+  return {
+    baseline_id: QVAC_SANDBOX_BASELINE.baseline_id,
+    enforcement_mode: QVAC_SANDBOX_BASELINE.enforcement_mode,
+    subject_external_key: QVAC_SANDBOX_BASELINE.subject_external_key,
+    environment: QVAC_SANDBOX_BASELINE.environment,
+    angles: QVAC_SANDBOX_BASELINE.angles,
+  };
+}
+
+function buildQvacSandboxBaselineListItems(): BaselineListItem[] {
+  const envelope = qvacSandboxBaselineEnvelope();
+  return PRODUCT_ANGLE_NAMES.map((angle) => {
+    const angleSpec = envelope.angles[angle];
+    const qvacAnglePlain = JSON.parse(JSON.stringify(angleSpec)) as Record<string, unknown>;
+    return {
+      angle,
+      enabled: true,
+      required: true,
+      default_origin: "auto",
+      config: {},
+      baseline_present: true,
+      baseline_summary: "QVAC hardwired sandbox baseline active",
+      last_updated: null,
+      baseline_version: 1,
+      baseline_locked: false,
+      evidence_sufficiency: "full",
+      sources_state: "present",
+      metadata: {
+        baseline_id: envelope.baseline_id,
+        enforcement_mode: envelope.enforcement_mode,
+        subject_external_key: envelope.subject_external_key,
+        environment: envelope.environment,
+        qvac_angle_definition: qvacAnglePlain,
+      },
+    };
+  });
+}
+
 function classifyBaselineBody(definition: unknown): {
   evidence_sufficiency: BaselineEvidenceSufficiency;
   sources_state: "present" | "no sources";
@@ -91,9 +145,9 @@ function classifyBaselineBody(definition: unknown): {
 export async function listBaselinesForSubject(
   db: Db,
   params: { subjectId: string; organizationId: string; environmentId: string }
-): Promise<BaselineListItem[]> {
+): Promise<ListBaselinesForSubjectResult> {
   const [subj] = await db
-    .select({ railType: subjects.railType })
+    .select({ railType: subjects.railType, externalKey: subjects.externalKey })
     .from(subjects)
     .where(
       and(
@@ -104,6 +158,13 @@ export async function listBaselinesForSubject(
     )
     .limit(1);
   const rail = (subj?.railType ?? "system") as RailType;
+
+  if (isQvacSandboxSubject(subj?.externalKey, params.subjectId, params.environmentId)) {
+    return {
+      baselines: buildQvacSandboxBaselineListItems(),
+      qvac_sandbox_baseline: qvacSandboxBaselineEnvelope(),
+    };
+  }
 
   const rows = await db
     .select()
@@ -124,7 +185,7 @@ export async function listBaselinesForSubject(
     }
   }
 
-  return PRODUCT_ANGLE_NAMES.map((angle) => {
+  const baselineItems = PRODUCT_ANGLE_NAMES.map((angle) => {
     const row = latestByAngle.get(angle);
     if (!row) {
       const synth = buildInitialBaselineDefinition(rail, angle);
@@ -163,6 +224,7 @@ export async function listBaselinesForSubject(
       metadata: {},
     };
   });
+  return { baselines: baselineItems };
 }
 
 /**
@@ -292,7 +354,7 @@ export async function patchSubjectBaselinesAngles(
     });
   }
 
-  const baselinesOut = await listBaselinesForSubject(db, {
+  const { baselines: baselinesOut } = await listBaselinesForSubject(db, {
     subjectId: params.subjectId,
     organizationId: params.organizationId,
     environmentId: params.environmentId,
@@ -305,6 +367,108 @@ export async function getBaselineDetail(
   params: { subjectId: string; angle: string; organizationId: string; environmentId: string }
 ): Promise<BaselineDetail | null> {
   if (!PRODUCT_ANGLE_NAMES.includes(params.angle as any)) return null;
+
+  const [scopeSubj] = await db
+    .select({ externalKey: subjects.externalKey })
+    .from(subjects)
+    .where(
+      and(
+        eq(subjects.id, params.subjectId),
+        eq(subjects.organizationId, params.organizationId),
+        eq(subjects.environmentId, params.environmentId),
+      ),
+    )
+    .limit(1);
+
+  if (isQvacSandboxSubject(scopeSubj?.externalKey, params.subjectId, params.environmentId)) {
+    const angleKey = params.angle as keyof typeof QVAC_SANDBOX_BASELINE.angles;
+    const angleSpec = QVAC_SANDBOX_BASELINE.angles[angleKey];
+    const defPlain = JSON.parse(JSON.stringify(angleSpec)) as Record<string, unknown>;
+
+    const qHistoryRows = await db
+      .select({
+        version: baselines.version,
+        effectiveFrom: baselines.effectiveFrom,
+        effectiveTo: baselines.effectiveTo,
+        definition: baselines.definition,
+      })
+      .from(baselines)
+      .where(
+        and(
+          eq(baselines.subjectId, params.subjectId),
+          eq(baselines.angle, params.angle as any),
+          eq(baselines.organizationId, params.organizationId),
+          eq(baselines.environmentId, params.environmentId),
+        ),
+      )
+      .orderBy(asc(baselines.version));
+
+    const qVersionHistory: BaselineVersionHistoryEntry[] = qHistoryRows.map((h) => ({
+      version: h.version,
+      effective_from: h.effectiveFrom.toISOString(),
+      effective_to: h.effectiveTo ? h.effectiveTo.toISOString() : null,
+      baseline_summary: "QVAC hardwired sandbox baseline active",
+    }));
+
+    const [qLatest] = await db
+      .select({ version: baselines.version, effectiveTo: baselines.effectiveTo })
+      .from(baselines)
+      .where(
+        and(
+          eq(baselines.subjectId, params.subjectId),
+          eq(baselines.angle, params.angle as any),
+          eq(baselines.organizationId, params.organizationId),
+          eq(baselines.environmentId, params.environmentId),
+        ),
+      )
+      .orderBy(desc(baselines.version))
+      .limit(1);
+
+    const qViolations = await db
+      .select({
+        id: failureLocatorRecords.id,
+        reasonCode: failureLocatorRecords.reasonCode,
+        createdAt: failureLocatorRecords.createdAt,
+      })
+      .from(failureLocatorRecords)
+      .innerJoin(proofUnits, eq(failureLocatorRecords.proofId, proofUnits.proofId))
+      .innerJoin(subjects, eq(proofUnits.subjectId, subjects.id))
+      .where(
+        and(
+          eq(proofUnits.subjectId, params.subjectId),
+          eq(subjects.organizationId, params.organizationId),
+          eq(subjects.environmentId, params.environmentId),
+          eq(failureLocatorRecords.angle, params.angle as any),
+        ),
+      )
+      .orderBy(desc(failureLocatorRecords.createdAt))
+      .limit(5);
+
+    return {
+      angle: params.angle,
+      baseline_present: true,
+      evidence_sufficiency: "full",
+      sources_state: "present",
+      definition: defPlain,
+      baseline_rules: [],
+      current_values: defPlain,
+      editable_fields: Object.keys(defPlain).sort((a, b) => a.localeCompare(b)),
+      recent_violations: qViolations.map((v) => ({
+        failure_id: v.id,
+        reason_code: v.reasonCode,
+        created_at: v.createdAt.toISOString(),
+      })),
+      baseline_version: qLatest?.version ?? 1,
+      baseline_locked: !!qLatest?.effectiveTo,
+      version_history: qVersionHistory,
+      metadata: {
+        baseline_id: QVAC_SANDBOX_BASELINE.baseline_id,
+        enforcement_mode: QVAC_SANDBOX_BASELINE.enforcement_mode,
+        subject_external_key: QVAC_SANDBOX_BASELINE.subject_external_key,
+        environment: QVAC_SANDBOX_BASELINE.environment,
+      },
+    };
+  }
 
   const [row] = await db
     .select()

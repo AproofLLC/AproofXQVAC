@@ -16,3 +16,8 @@ export function demoFailurePanelIntro(rail: string): string {
 export function demoTraceabilityIntro(): string {
   return "Lineage is governed continuity: every version references the same logical artifact, so version progression stays provable under the same identity chain—proofs attach per step.";
 }
+
+/** Empty Traceability tab in QVAC demo when no multi-version lineage exists yet. */
+export function demoTraceabilityProgressionEmptyMessage(): string {
+  return "No version progression yet. Run Clean Proof, then Runtime Upgrade to create a traceable QVAC lineage.";
+}

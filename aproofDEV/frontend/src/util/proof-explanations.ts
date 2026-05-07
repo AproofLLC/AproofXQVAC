@@ -85,6 +85,7 @@ export function baselineUxState(a: {
 }): "configured" | "derived" | "missing" | "no sources" {
   if (a.sources_state === "no sources" || a.reason_code === "NO_SOURCES") return "no sources";
   if (a.baseline_present === true || a.baseline_status === "present") {
+    if (a.baseline_source === "qvac_hardwired") return "configured";
     return a.baseline_source === "declared" || a.baseline_source === "policy" ? "configured" : "derived";
   }
   if (a.baseline_status === "missing" || a.reason_code === "BASELINE_MISSING") return "missing";

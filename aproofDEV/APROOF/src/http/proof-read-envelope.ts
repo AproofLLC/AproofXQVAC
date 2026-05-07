@@ -13,6 +13,7 @@
 
 import type { FailureRollup } from "../product/failure-intelligence.js";
 import type { ProductAngleResult, ProductProof, Severity } from "../product/product-proof.js";
+import { SOLANA_SANDBOX_ROUTE } from "../anchor/sandbox-anchor-constants.js";
 import { normalizeAnchorMetadata } from "./anchor-metadata-normalizer.js";
 
 function normalizeAngleForApi(a: ProductAngleResult): ProductAngleResult {
@@ -50,6 +51,8 @@ export type ProofListSummary = {
   event_type: string;
   event_timestamp: string;
   proof_status: ProductProof["proof_status"];
+  /** Mirrors `product_proof.proof_summary` for list UIs. */
+  proof_summary: string;
   proof_sufficiency: NonNullable<ProductProof["proof_sufficiency"]>;
   flags_count: number;
   highest_severity: Severity | null;
@@ -63,6 +66,11 @@ export type ProofListSummary = {
   } | null;
   failed_angles: string[];
   primary_failure_category: string | null;
+  qvac_demo_action?: ProductProof["qvac_demo_action"];
+  qvac_scenario_label?: string;
+  qvac_scenario_summary?: string;
+  qvac_expected_lineage_behavior?: ProductProof["qvac_expected_lineage_behavior"];
+  qvac_previous_event_version?: number;
 };
 
 export function buildProofListSummary(
@@ -78,6 +86,7 @@ export function buildProofListSummary(
     event_type: product_proof.event_type,
     event_timestamp: product_proof.event_timestamp,
     proof_status: product_proof.proof_status,
+    proof_summary: product_proof.proof_summary,
     proof_sufficiency: product_proof.proof_sufficiency ?? "insufficient",
     flags_count: product_proof.flags_count,
     highest_severity: product_proof.highest_severity ?? null,
@@ -89,6 +98,15 @@ export function buildProofListSummary(
       : null,
     failed_angles: [...failure_intelligence.failed_angles],
     primary_failure_category: failure_intelligence.primary_failure_category,
+    ...(product_proof.qvac_demo_action ? { qvac_demo_action: product_proof.qvac_demo_action } : {}),
+    ...(product_proof.qvac_scenario_label ? { qvac_scenario_label: product_proof.qvac_scenario_label } : {}),
+    ...(product_proof.qvac_scenario_summary ? { qvac_scenario_summary: product_proof.qvac_scenario_summary } : {}),
+    ...(product_proof.qvac_expected_lineage_behavior
+      ? { qvac_expected_lineage_behavior: product_proof.qvac_expected_lineage_behavior }
+      : {}),
+    ...(product_proof.qvac_previous_event_version !== undefined
+      ? { qvac_previous_event_version: product_proof.qvac_previous_event_version }
+      : {}),
   };
 }
 
@@ -131,6 +149,11 @@ export function attachFrontendProofEnvelopeFields(envelope: Record<string, unkno
   envelope.evidence_refs = [...refs].sort((a, b) => a.localeCompare(b));
 
   const ss = pp.solana_sandbox ?? null;
+  const isDevnetChain = pp.anchor_chain === "solana-devnet";
+  const isSandboxRoute =
+    pp.anchor_chain === SOLANA_SANDBOX_ROUTE ||
+    pp.anchor_mode === "sandbox" ||
+    ss?.route === SOLANA_SANDBOX_ROUTE;
   const canonical = normalizeAnchorMetadata(
     {
       anchor_id: pp.anchor_batch_id ?? null,
@@ -139,8 +162,8 @@ export function attachFrontendProofEnvelopeFields(envelope: Record<string, unkno
       proof_count: pp.anchor_proof_count ?? null,
       proof_ids: pp.anchor_proof_ids ?? [],
       network: pp.anchor_chain ?? null,
-      cluster: pp.anchor_chain === "solana-devnet" ? "devnet" : (ss?.cluster ?? null),
-      anchor_mode: pp.anchor_mode ?? (pp.anchor_chain === "solana-devnet" ? "solana-devnet" : "mock"),
+      cluster: isDevnetChain ? "devnet" : (ss?.cluster ?? null),
+      anchor_mode: pp.anchor_mode ?? (isDevnetChain ? "solana-devnet" : isSandboxRoute ? "sandbox" : "mock"),
       tx_signature: pp.anchor_tx_hash ?? null,
       explorer_url: pp.anchor_explorer_url ?? null,
       wallet_public_key: pp.anchor_wallet_public_key ?? null,
@@ -149,12 +172,13 @@ export function attachFrontendProofEnvelopeFields(envelope: Record<string, unkno
       created_at: pp.created_at ?? null,
       error_message: pp.anchor_error_message ?? null,
       anchor_status: pp.anchor_status,
+      anchor_failure_step: pp.anchor_failure_step ?? null,
       anchor_chain: pp.anchor_chain,
       anchor_tx_hash: pp.anchor_tx_hash,
       anchor_timestamp: pp.anchor_timestamp,
       anchor_batch_id: pp.anchor_batch_id,
     },
-    { anchoringEnabled: pp.anchor_chain === "solana-devnet" },
+    { anchoringEnabled: isDevnetChain },
   );
   envelope.anchor_metadata = {
     ...canonical,
@@ -164,6 +188,7 @@ export function attachFrontendProofEnvelopeFields(envelope: Record<string, unkno
     anchor_payload: pp.anchor_payload ?? null,
     anchor_tx_hash: canonical.tx_signature,
     anchor_timestamp: pp.anchor_timestamp ?? null,
+    anchor_on_chain_slot: pp.anchor_on_chain_slot ?? null,
     solana_sandbox: ss,
     network_family: ss ? "Solana" : null,
     route: ss?.route ?? null,

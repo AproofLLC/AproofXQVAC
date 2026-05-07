@@ -14,7 +14,15 @@ import { PRODUCT_ANGLE_NAMES } from "../product/product-proof.js";
 export const SubjectTypeSchema = z.enum(["llm", "model", "agent", "service", "endpoint", "system"]);
 export const ProofStatusSchema = z.enum(["verified", "flagged", "failed", "unproofable"]);
 export const ProofabilityStatusSchema = z.enum(["proofable", "unproofable"]);
-export const AnchorStatusSchema = z.enum(["pending", "batched", "anchored", "anchor_failed"]);
+export const AnchorStatusSchema = z.enum([
+  "pending",
+  "batched",
+  "anchored",
+  "anchor_failed",
+  "anchor_pending",
+  "anchor_skipped_local_mode",
+  "confirmation_pending",
+]);
 export const SeveritySchema = z.enum(["low", "medium", "high", "critical"]);
 export const AngleNameSchema = z.enum([
   "policy_integrity",
@@ -41,7 +49,7 @@ export const ProductAngleResultSchema = z.object({
   evidence_refs: z.array(z.string()),
   baseline_present: z.boolean(),
   baseline_status: z.enum(["present", "missing", "insufficient", "unsupported"]),
-  baseline_source: z.enum(["declared", "observed", "policy", "mixed", "none"]),
+    baseline_source: z.enum(["declared", "observed", "policy", "mixed", "none", "qvac_hardwired"]),
   baseline_version: z.string().min(1),
   baseline_rule_id: z.string().min(1),
   baseline_summary: z.string().nullable(),
@@ -120,6 +128,8 @@ export const ProductProofSchema = z
     anchor_wallet_public_key: z.string().nullable().optional(),
     anchor_confirmation_status: z.string().nullable().optional(),
     anchor_error_message: z.string().nullable().optional(),
+    anchor_failure_step: z.string().nullable().optional(),
+    anchor_on_chain_slot: z.string().nullable().optional(),
     anchor_root_hash: z.string().nullable().optional(),
     anchor_proof_count: z.number().nullable().optional(),
     anchor_proof_ids: z.array(z.string()).nullable().optional(),
@@ -153,6 +163,13 @@ export const ProductProofSchema = z
     artifact_hash: z.string().nullable().optional(),
     occurrence_hash: z.string().nullable().optional(),
     proof_sufficiency: z.enum(["full", "qualified", "insufficient"]),
+    qvac_demo_action: z.enum(["clean_proof", "failure_proof", "runtime_upgrade"]).optional(),
+    qvac_scenario_label: z.string().optional(),
+    qvac_scenario_summary: z.string().optional(),
+    qvac_expected_lineage_behavior: z
+      .enum(["new_lineage_initial_version", "preserve_lineage_increment_version"])
+      .optional(),
+    qvac_previous_event_version: z.number().optional(),
   })
   .superRefine((pp, ctx) => {
     if (pp.angles.length !== PRODUCT_ANGLE_NAMES.length) {
@@ -250,7 +267,13 @@ export const AnchorMetadataSchema = z.object({
   external_attested: z.boolean().nullable().optional(),
 });
 
-export const ProofVerificationStatusSchema = z.enum(["valid", "invalid", "not_anchored", "error"]);
+export const ProofVerificationStatusSchema = z.enum([
+  "valid",
+  "invalid",
+  "not_anchored",
+  "local_valid",
+  "error",
+]);
 export const ProofVerificationResponseSchema = z.object({
   proof_id: z.string(),
   subject_id: z.string().nullable(),
@@ -307,6 +330,7 @@ export const ProofListSummarySchema = z.object({
   event_type: z.string(),
   event_timestamp: z.string(),
   proof_status: ProofStatusSchema,
+  proof_summary: z.string(),
   proof_sufficiency: z.enum(["full", "qualified", "insufficient"]),
   flags_count: z.number(),
   highest_severity: SeveritySchema.nullable(),
@@ -322,6 +346,13 @@ export const ProofListSummarySchema = z.object({
     .nullable(),
   failed_angles: z.array(z.string()),
   primary_failure_category: z.string().nullable(),
+  qvac_demo_action: z.enum(["clean_proof", "failure_proof", "runtime_upgrade"]).optional(),
+  qvac_scenario_label: z.string().optional(),
+  qvac_scenario_summary: z.string().optional(),
+  qvac_expected_lineage_behavior: z
+    .enum(["new_lineage_initial_version", "preserve_lineage_increment_version"])
+    .optional(),
+  qvac_previous_event_version: z.number().optional(),
 });
 
 export const ProofListItemSchema = ApiEnvelopeSchema.extend({

@@ -1,6 +1,6 @@
 import type { AngleName, SubjectType } from "../product/product-proof.js";
 
-export type BaselineSource = "declared" | "observed" | "policy" | "mixed" | "none";
+export type BaselineSource = "declared" | "observed" | "policy" | "mixed" | "none" | "qvac_hardwired";
 export type BaselineStatus = "present" | "missing" | "insufficient" | "unsupported";
 
 export interface AngleBaseline {

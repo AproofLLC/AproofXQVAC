@@ -31,6 +31,12 @@ export type EventListItem = {
   proof_id: string | null;
   linked_proof_refs: { proof_id: string | null }[];
   related_failure_refs: EventFailureRef[];
+  /** Set for QVAC sandbox demo ingests (payload.qvac_demo_scenario). */
+  qvac_demo_scenario?: string | null;
+  /** From payload.qvac_demo_action when present. */
+  qvac_demo_action?: string | null;
+  /** From payload.qvac_scenario_label when present. */
+  qvac_scenario_label?: string | null;
 };
 
 export type EventDetail = {
@@ -141,6 +147,7 @@ export async function listEventsForSubject(
       canonicalHash: canonicalEvents.canonicalHash,
       occurrenceHash: canonicalEvents.occurrenceHash,
       idempotencyKey: canonicalEvents.idempotencyKey,
+      payload: canonicalEvents.payload,
     })
     .from(canonicalEvents)
     .where(scope)
@@ -192,6 +199,17 @@ export async function listEventsForSubject(
     const failRefs = failuresByEvent.get(r.eventId) ?? [];
     failRefs.sort((a, b) => a.failure_id.localeCompare(b.failure_id));
 
+    const payloadRec =
+      r.payload && typeof r.payload === "object" && !Array.isArray(r.payload)
+        ? (r.payload as Record<string, unknown>)
+        : {};
+    const qvacDemoScenario =
+      typeof payloadRec.qvac_demo_scenario === "string" ? payloadRec.qvac_demo_scenario : null;
+    const qvacDemoAction =
+      typeof payloadRec.qvac_demo_action === "string" ? payloadRec.qvac_demo_action : null;
+    const qvacScenarioLabel =
+      typeof payloadRec.qvac_scenario_label === "string" ? payloadRec.qvac_scenario_label : null;
+
     items.push({
       event_id: r.eventId,
       raw_event_id: r.rawEventId,
@@ -210,6 +228,9 @@ export async function listEventsForSubject(
       proof_id: primaryProofId,
       linked_proof_refs: proofIds.map((id) => ({ proof_id: id })),
       related_failure_refs: failRefs,
+      qvac_demo_scenario: qvacDemoScenario,
+      qvac_demo_action: qvacDemoAction,
+      qvac_scenario_label: qvacScenarioLabel,
     });
   }
 

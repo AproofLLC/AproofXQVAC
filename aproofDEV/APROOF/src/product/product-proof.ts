@@ -49,7 +49,16 @@ export type ProofStatus = "verified" | "flagged" | "failed" | "unproofable";
 
 export type ProofabilityStatus = "proofable" | "unproofable";
 
-export type AnchorStatus = "pending" | "batched" | "anchored" | "anchor_failed";
+export type AnchorStatus =
+  | "pending"
+  | "batched"
+  | "anchored"
+  | "anchor_failed"
+  | "confirmation_pending"
+  /** Local QVAC demo: coordinator could not finish within the fast budget; may complete shortly (sandbox only). */
+  | "anchor_pending"
+  /** Local QVAC demo: explicit deferral / no follow-up path (reserved; prefer anchor_confirmation_status copy). */
+  | "anchor_skipped_local_mode";
 
 export type Severity = "low" | "medium" | "high" | "critical";
 
@@ -91,7 +100,7 @@ export interface UniversalAngleResult {
   evidence_refs: string[];
   baseline_present?: boolean;
   baseline_status?: "present" | "missing" | "insufficient" | "unsupported";
-  baseline_source?: "declared" | "observed" | "policy" | "mixed" | "none";
+  baseline_source?: "declared" | "observed" | "policy" | "mixed" | "none" | "qvac_hardwired";
   baseline_version?: string;
   baseline_rule_id?: string;
   baseline_summary?: string | null;
@@ -177,6 +186,10 @@ export interface ProductProof {
   anchor_wallet_public_key?: string | null;
   anchor_confirmation_status?: string | null;
   anchor_error_message?: string | null;
+  /** Persisted from anchor batch when devnet submission fails (`rpc_failure_step` / FAILED_STEP). */
+  anchor_failure_step?: string | null;
+  /** Observed Solana slot for confirmed devnet transactions when available. */
+  anchor_on_chain_slot?: string | null;
   anchor_root_hash?: string | null;
   anchor_proof_count?: number | null;
   anchor_proof_ids?: string[] | null;
@@ -213,6 +226,13 @@ export interface ProductProof {
 
   /** Optional proof sufficiency tier: "full" | "qualified" | "insufficient". */
   proof_sufficiency?: "full" | "qualified" | "insufficient";
+
+  /** QVAC sandbox demo: persisted from event payload (not part of proof_digest). */
+  qvac_demo_action?: "clean_proof" | "failure_proof" | "runtime_upgrade";
+  qvac_scenario_label?: string;
+  qvac_scenario_summary?: string;
+  qvac_expected_lineage_behavior?: "new_lineage_initial_version" | "preserve_lineage_increment_version";
+  qvac_previous_event_version?: number;
 }
 
 export interface UniversalProofContract {

@@ -29,7 +29,7 @@ export function DemoSubjectPerspectiveSelect({
         htmlFor="demo-subject-perspective"
         className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide shrink-0"
       >
-        Demo subject
+        Subject perspective
       </Label>
       <Select
         value={currentRail}

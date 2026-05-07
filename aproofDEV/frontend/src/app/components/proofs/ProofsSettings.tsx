@@ -19,8 +19,10 @@ import { useOrganizationSettings } from "../../../hooks/useOrganizationSettings"
 import { useOrganizationUsers } from "../../../hooks/useOrganizationUsers";
 import { useSession } from "../../../hooks/useSession";
 import { useSubjectMappings } from "../../../hooks/useSubjectMappings";
+import { getProductMode } from "../../../hooks/product-mode";
 import { invalidateControlPlaneForSubject } from "../../../settings/settings-invalidation";
 import { AnchoringPanel } from "./settings/AnchoringPanel";
+import { DevnetRpcDiagnosticsPanel } from "./settings/DevnetRpcDiagnosticsPanel";
 import { SettingsSection } from "./settings/SettingsSection";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -219,6 +221,7 @@ export function ProofsSettings({ subjectId }: { subjectId: string }) {
   const env = envQ.data as EnvironmentSettings;
   const keys = keysQ.data ?? ([] as ApiKeyListItem[]);
   const currentUserId = sessionQ.data?.user_id;
+  const isDemo = sessionQ.data ? getProductMode(sessionQ.data) === "demo" : false;
 
   return (
     <div className="space-y-12 max-w-4xl pb-8">
@@ -402,13 +405,17 @@ export function ProofsSettings({ subjectId }: { subjectId: string }) {
         id="anchoring"
         title="Anchoring (Solana sandbox route)"
         description="The Solana Sandbox Route (`solana-sandbox`) is the active attestation path: local batches with
-        simulated Solana-shaped fields. This is not a public-chain write until a real on-chain attestation is enabled."
+        simulated Solana-shaped fields. When QVAC is configured for real devnet, proofs also show Solana devnet explorer
+        links for externally attested batches. Use RPC diagnostics below to verify your dedicated devnet endpoint."
       >
-        <AnchoringPanel
-          readout={intQ.data?.anchor_readout}
-          summary={intQ.data?.anchor_state_summary ?? { queued: 0, batched: 0, submitted: 0, confirmed: 0, failed: 0 }}
-          loading={intQ.isLoading}
-        />
+        <div className="space-y-6">
+          <AnchoringPanel
+            readout={intQ.data?.anchor_readout}
+            summary={intQ.data?.anchor_state_summary ?? { queued: 0, batched: 0, submitted: 0, confirmed: 0, failed: 0 }}
+            loading={intQ.isLoading}
+          />
+          <DevnetRpcDiagnosticsPanel />
+        </div>
       </SettingsSection>
 
       <SettingsSection
@@ -561,9 +568,11 @@ export function ProofsSettings({ subjectId }: { subjectId: string }) {
       <SettingsSection
         id="environment"
         title="Environment"
-        description="Session environment: `testnet` is the product’s local/sandbox-style mode; it does not select a
-        public chain — proof commitments still go through the solana-sandbox route (simulated) in Settings until a
-        real on-chain attestation is enabled. Name and mode persist; changing them updates the server and the session read model."
+        description={
+          isDemo
+            ? "QVAC sandbox — same proof pipeline as production; environment name and stored server mode still apply. The UI treats this workspace as sandbox (not a public chain selector)."
+            : "Session environment: `testnet` is the product’s local/sandbox-style mode; it does not select a public chain — proof commitments still go through the solana-sandbox route (simulated) in Settings until a real on-chain attestation is enabled. Name and mode persist; changing them updates the server and the session read model."
+        }
       >
         <div className="p-6 rounded-xl border border-border bg-card space-y-4">
           <div className="space-y-2">
@@ -578,8 +587,15 @@ export function ProofsSettings({ subjectId }: { subjectId: string }) {
           <div className="space-y-3">
             <Label className="text-sm">Mode</Label>
             <p className="text-xs text-muted-foreground -mt-1">
-              Product uses <span className="font-mono">testnet</span> for dev/sandbox-style runs; the solana-sandbox
-              route label and simulated attestation readout still come from stored batches (not user-selectable here).
+              {isDemo ? (
+                "This sandbox session uses the product’s guided sandbox workspace. solana-sandbox route label and simulated attestation readout still come from stored batches (not user-selectable here)."
+              ) : (
+                <>
+                  Product uses <span className="font-mono">testnet</span> for dev/sandbox-style runs; the solana-sandbox
+                  route label and simulated attestation readout still come from stored batches (not user-selectable
+                  here).
+                </>
+              )}
             </p>
             <div className="flex gap-2 flex-wrap">
               {(["testnet", "staging", "production"] as const).map((m) => (

@@ -7,7 +7,7 @@
  *
  * Requires embedded PGlite as the dev target. Stop the API before running.
  */
-import "dotenv/config";
+import "../src/config/load-env.js";
 import { execSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";

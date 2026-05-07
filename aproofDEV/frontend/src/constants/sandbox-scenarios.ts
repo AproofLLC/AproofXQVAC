@@ -1,5 +1,6 @@
-/** Mirrors `SANDBOX_SCENARIO_TEMPLATES` in APROOF `sandbox-scenario-runner.ts`. */
+/** Mirrors `SANDBOX_SCENARIO_TEMPLATES` in APROOF `sandbox-scenario-runner.ts` (includes internal ids for test parity). */
 export const SANDBOX_SCENARIO_TEMPLATES = [
+  "qvac_sandbox_demo",
   "clean_first_proof",
   "mixed_pass_fail",
   "baseline_gap",
@@ -14,6 +15,7 @@ export type SandboxScenarioTemplate = (typeof SANDBOX_SCENARIO_TEMPLATES)[number
 
 /** Display-only labels — API still receives the raw template id. */
 export const SANDBOX_SCENARIO_LABELS: Record<SandboxScenarioTemplate, string> = {
+  qvac_sandbox_demo: "QVAC sandbox demo",
   clean_first_proof: "Clean proof (recommended)",
   mixed_pass_fail: "Mixed pass/fail",
   baseline_gap: "Missing baseline",
@@ -21,7 +23,7 @@ export const SANDBOX_SCENARIO_LABELS: Record<SandboxScenarioTemplate, string> = 
   policy_violation: "Policy violation",
   lineage_version_bump: "Version progression",
   governed_model_response: "Governed model response",
-  demo_all_rails: "Multi-subject demo (all rails)",
+  demo_all_rails: "Reserved template (API tests only — not used in QVAC UI)",
 };
 
 export function getSandboxScenarioLabel(templateId: string | null | undefined): string {

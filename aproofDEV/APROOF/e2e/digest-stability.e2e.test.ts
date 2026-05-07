@@ -3,7 +3,7 @@
  * GET /proofs/:id accepts canonical event_id or any proof unit proof_id.
  */
 import { createHash, randomUUID } from "node:crypto";
-import "dotenv/config";
+import "../src/config/load-env.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { and, eq } from "drizzle-orm";

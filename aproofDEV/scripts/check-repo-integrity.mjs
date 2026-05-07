@@ -18,7 +18,31 @@ function extractSandboxTemplatesFromTs(relPath) {
   const s = readFileSync(p, "utf8");
   const m = s.match(/export const SANDBOX_SCENARIO_TEMPLATES = \[([\s\S]*?)\] as const/);
   if (!m) throw new Error(`[integrity] Could not parse SANDBOX_SCENARIO_TEMPLATES in ${relPath}`);
-  return [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+  const body = m[1].replace(/\/\*[\s\S]*?\*\//g, "");
+  let qvacM = s.match(/export const QVAC_SANDBOX_TEMPLATE = "([^"]+)"(?:\s+as\s+const)?/);
+  if (!qvacM && /\bQVAC_SANDBOX_TEMPLATE\b/.test(body)) {
+    const qvacSrc = path.join(root, "APROOF/src/qvac/qvac-sandbox-constants.ts");
+    if (existsSync(qvacSrc)) {
+      const qvacS = readFileSync(qvacSrc, "utf8");
+      qvacM = qvacS.match(/export const QVAC_SANDBOX_TEMPLATE = "([^"]+)"(?:\s+as\s+const)?/);
+    }
+  }
+  const qvacId = qvacM ? qvacM[1] : null;
+
+  const out = [];
+  const tokenRe = /"([^"]+)"|\bQVAC_SANDBOX_TEMPLATE\b/g;
+  let tm;
+  while ((tm = tokenRe.exec(body)) !== null) {
+    if (tm[1]) {
+      out.push(tm[1]);
+    } else {
+      if (!qvacId) {
+        throw new Error(`[integrity] QVAC_SANDBOX_TEMPLATE in list but no export found in ${relPath}`);
+      }
+      out.push(qvacId);
+    }
+  }
+  return out;
 }
 
 function extractDemoCuratedTemplateIds() {
@@ -38,9 +62,23 @@ function extractDemoCuratedTemplateIds() {
 function extractTemplatesFromDistJs(relPath) {
   const p = path.join(root, relPath);
   const s = readFileSync(p, "utf8");
-  const m = s.match(/SANDBOX_SCENARIO_TEMPLATES\s*=\s*\[([\s\S]*?)\]/);
+  const m = s.match(/export const SANDBOX_SCENARIO_TEMPLATES = \[([\s\S]*?)\]/);
   if (!m) return null;
-  return [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+  const body = m[1].replace(/\/\*[\s\S]*?\*\//g, "");
+  const qvacM = s.match(/export const QVAC_SANDBOX_TEMPLATE = "([^"]+)"/);
+  const qvacId = qvacM ? qvacM[1] : null;
+  const out = [];
+  const tokenRe = /"([^"]+)"|\bQVAC_SANDBOX_TEMPLATE\b/g;
+  let tm;
+  while ((tm = tokenRe.exec(body)) !== null) {
+    if (tm[1]) {
+      out.push(tm[1]);
+    } else {
+      if (!qvacId) return null;
+      out.push(qvacId);
+    }
+  }
+  return out;
 }
 
 function fail(msg) {

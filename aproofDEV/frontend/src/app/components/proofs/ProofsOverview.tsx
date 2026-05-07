@@ -15,6 +15,7 @@ import { NativeIngestPanel } from "./NativeIngestPanel";
 import { Button } from "../ui/button";
 import { TruthRow, TruthSection, truthNotOnResponse, truthScalar } from "./truth-display";
 import { normalizeAnchorMetadataFromApi, shortHash } from "../../../api/anchor-metadata";
+import { ANCHOR_DEVNET_FAILURE_EXPLAINER } from "../../../constants/anchor-user-messages";
 
 /**
  * GET /subjects/:id/overview — only explicitly mapped fields (no inference, no extra sections).
@@ -25,6 +26,8 @@ export function ProofsOverview({
   sandboxTemplateId = null,
   onOpenProofsTab,
   onOpenUserLogsTab,
+  /** When false in demo mode, hide at-a-glance proof stats (frontend session has not run QVAC demo yet). */
+  showQvacSessionResults = true,
 }: {
   subjectId: string;
   demoMode?: boolean;
@@ -32,6 +35,7 @@ export function ProofsOverview({
   sandboxTemplateId?: string | null;
   onOpenProofsTab: () => void;
   onOpenUserLogsTab: () => void;
+  showQvacSessionResults?: boolean;
 }) {
   const q = useOverview(subjectId);
   const sessionQ = useSession();
@@ -65,9 +69,11 @@ export function ProofsOverview({
         proofEventCount={o.proof_event_count ?? strip.total_events}
         angleResultCount={o.angle_result_count ?? strip.total_proofs}
         failureCount={o.failure_count ?? strip.active_failures}
-        isTestnet={sessionQ.data?.environment_mode === "testnet"}
+        isTestnet={Boolean(sessionQ.data?.environment_mode === "testnet")}
         sandboxStoryId={sandboxTemplateId}
         demoMode={demoMode}
+        qvacMaskEmptyStats={demoMode && !showQvacSessionResults}
+        latestAnchorMetadata={o.status_strip.latest_anchor_metadata}
       />
 
       {!demoMode ? <FirstProofOnboarding subjectId={subjectId} onViewProof={onOpenProofsTab} /> : null}
@@ -82,7 +88,7 @@ export function ProofsOverview({
           const meta = normalizeAnchorMetadataFromApi(intQ.data.anchor_readout.latest_batch.anchor_metadata);
           return (
         <section className="rounded-xl border border-border bg-card p-4 space-y-2 text-xs">
-          <h2 className="text-sm font-medium">Latest Solana anchor</h2>
+          <h2 className="text-sm font-medium">Latest anchor attestation</h2>
           <TruthRow label="Network" value={truthScalar(meta.network ?? "Not anchored yet")} />
           <TruthRow label="Root hash" value={truthScalar(meta.root_hash)} />
           <TruthRow
@@ -160,6 +166,8 @@ function OverviewHero({
   isTestnet,
   sandboxStoryId,
   demoMode,
+  qvacMaskEmptyStats = false,
+  latestAnchorMetadata,
 }: {
   h: SubjectOverview["subject_header"];
   snap: SubjectOverview["latest_proof_snapshot"];
@@ -171,11 +179,31 @@ function OverviewHero({
   isTestnet?: boolean;
   sandboxStoryId: string | null;
   demoMode?: boolean;
+  /** Demo-only: show zeros/empty proof row until the user runs QVAC sandbox in this session. */
+  qvacMaskEmptyStats?: boolean;
+  latestAnchorMetadata?: Record<string, unknown>;
 }) {
   const name = subjectPrimaryLabel(h);
-  const hasEvents = eventCount > 0;
+  const displayEventCount = qvacMaskEmptyStats ? 0 : eventCount;
+  const displayProofEventCount = qvacMaskEmptyStats ? 0 : proofEventCount;
+  const displayAngleResultCount = qvacMaskEmptyStats ? 0 : angleResultCount;
+  const displayFailureCount = qvacMaskEmptyStats ? 0 : failureCount;
+  const displaySnap = qvacMaskEmptyStats
+    ? { proof_id: null as string | null, status: null as string | null, flags: 0, delta_detected: false, anchor_status: null as string | null }
+    : snap;
+  const displayAngles = qvacMaskEmptyStats ? [] : anglesSummary;
+  const hasEvents = displayEventCount > 0;
   const latestProofLabel =
-    hasEvents && snap.status != null && snap.status !== "" ? truthScalar(snap.status) : "Not evaluated";
+    hasEvents && displaySnap.status != null && displaySnap.status !== ""
+      ? truthScalar(displaySnap.status)
+      : "Not evaluated";
+  const normalizedLatestAnchor = latestAnchorMetadata
+    ? normalizeAnchorMetadataFromApi(latestAnchorMetadata)
+    : null;
+  const showDevnetAnchorFailureNote =
+    hasEvents &&
+    displaySnap.anchor_status === "failed" &&
+    normalizedLatestAnchor?.anchor_mode === "solana-devnet";
   return (
     <section className="rounded-xl border border-border bg-gradient-to-br from-card to-muted/30 p-4 sm:p-6 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -185,11 +213,17 @@ function OverviewHero({
           <p className="text-sm text-muted-foreground mt-1">
             Type: <span className="text-foreground">{userFacingSubjectType(h.subject_type)}</span>
           </p>
-          {isTestnet && sandboxStoryId ? (
+          {sandboxStoryId && demoMode && !qvacMaskEmptyStats ? (
             <p className="text-xs text-muted-foreground mt-2 max-w-[min(100%,28rem)] leading-relaxed border-l-2 border-primary/30 pl-3">
-              {demoMode ? "Guided scenario: " : "Scenario: "}
-              <strong className="text-foreground">{getSandboxScenarioLabel(sandboxStoryId)}</strong>.
-              {demoMode ? " Live sandbox data from your session." : " Seeded via the API."}
+              <strong className="text-foreground">QVAC sandbox demo</strong> — local-first inference, sovereignty check,
+              and <strong className="text-foreground">clean proof and sovereignty failure proof</strong> flows. Live
+              sandbox data from your session (same proof pipeline as production).
+            </p>
+          ) : null}
+          {isTestnet && sandboxStoryId && !demoMode ? (
+            <p className="text-xs text-muted-foreground mt-2 max-w-[min(100%,28rem)] leading-relaxed border-l-2 border-primary/30 pl-3">
+              Scenario: <strong className="text-foreground">{getSandboxScenarioLabel(sandboxStoryId)}</strong>. Seeded
+              via the API.
             </p>
           ) : null}
         </div>
@@ -201,23 +235,35 @@ function OverviewHero({
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center sm:text-left">
         <HeroStat
           label="Anchor"
-          value={hasEvents && snap.anchor_status != null && snap.anchor_status !== "" ? truthScalar(snap.anchor_status) : "—"}
+          value={
+            hasEvents && displaySnap.anchor_status != null && displaySnap.anchor_status !== ""
+              ? truthScalar(displaySnap.anchor_status)
+              : "—"
+          }
         />
-        <HeroStat label="Events" value={truthScalar(eventCount)} />
-        <HeroStat label="Proof Events" value={truthScalar(proofEventCount)} />
-        <HeroStat label="Angle Results" value={truthScalar(angleResultCount)} />
+        <HeroStat label="Events" value={truthScalar(displayEventCount)} />
+        <HeroStat label="Proof Events" value={truthScalar(displayProofEventCount)} />
+        <HeroStat label="Angle Results" value={truthScalar(displayAngleResultCount)} />
         <HeroStat
           label="Failures"
           value={
-            !hasEvents ? "—" : failureCount === 0 ? "No failures detected" : truthScalar(failureCount)
+            !hasEvents ? "—" : displayFailureCount === 0 ? "No failures detected" : truthScalar(displayFailureCount)
           }
         />
       </div>
-      {hasEvents && anglesSummary?.length ? (
+      {showDevnetAnchorFailureNote ? (
+        <p
+          className="text-xs text-amber-900 dark:text-amber-100/90 bg-amber-500/15 border border-amber-500/35 rounded-lg px-3 py-2 leading-relaxed"
+          role="status"
+        >
+          {ANCHOR_DEVNET_FAILURE_EXPLAINER}
+        </p>
+      ) : null}
+      {hasEvents && displayAngles?.length ? (
         <div className="pt-2 border-t border-border/60">
           <p className="text-xs font-medium text-muted-foreground mb-2">Angles summary</p>
           <ul className="flex flex-wrap gap-2">
-            {anglesSummary.slice(0, 7).map((a, i) => (
+            {displayAngles.slice(0, 7).map((a, i) => (
               <li
                 key={`${a.angle}-${a.reason_code}-${i}`}
                 className="text-xs rounded-md border border-border bg-background/80 px-2 py-1 font-mono"

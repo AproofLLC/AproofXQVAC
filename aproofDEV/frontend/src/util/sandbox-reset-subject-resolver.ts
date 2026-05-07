@@ -13,14 +13,14 @@ function isRailSubjectMap(v: unknown): v is Record<string, string> {
  */
 export function resolveSubjectIdAfterSandboxMutation(
   data: unknown,
-  ctx: { mode: "full" | "targeted"; demoRail: string; priorSubjectId: string },
+  ctx: { mode: "full" | "targeted" | "qvac_sandbox"; demoRail: string; priorSubjectId: string },
 ): string {
   const o = data && typeof data === "object" ? (data as Record<string, unknown>) : null;
   const fromBody = o?.subject_ids_by_rail;
   const byRailBody = isRailSubjectMap(fromBody) ? fromBody : null;
   const byRailStored = readSandboxSubjectIdsByRail();
 
-  if (ctx.mode === "full") {
+  if (ctx.mode === "full" || ctx.mode === "qvac_sandbox") {
     const primary =
       o && typeof o.primary_subject_id === "string" && o.primary_subject_id.length > 0
         ? o.primary_subject_id

@@ -14,11 +14,11 @@ export const SOLANA_CHAIN_FAMILY = "solana" as const;
 export const SOLANA_SANDBOX_CLUSTER = "sandbox-devnet" as const;
 
 /** Deterministic batch commitment string (no external attestation in sandbox). */
-export function formatSandboxAnchorPayload(batchHash: string): string {
-  return `aproof:v1:${batchHash}`;
+export function formatSandboxAnchorPayload(rootHash: string): string {
+  return `aproof:v1:${rootHash}`;
 }
 
 export const SANDBOX_ANCHOR_PROTOCOL_VERSION = "v1" as const;
 
-/** Max proof units (per digest line) in one batch before single-proof fallback for the remainder. */
-export const SANDBOX_ANCHOR_BATCH_MAX_UNITS = 2;
+/** Full product proof surface: all seven angles must be present before a devnet memo is submitted. */
+export const SANDBOX_ANCHOR_BATCH_MAX_UNITS = 7;

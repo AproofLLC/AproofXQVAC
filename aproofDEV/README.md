@@ -1,205 +1,202 @@
-# Aproof
+# AProof × QVAC Demo
 
-**Aproof** is a proof-engine workspace: ingest events, evaluate integrity across seven angles, and surface proofs, failures, and lineage through a real API and a React dashboard.
+**AProof × QVAC Deterministic Verification Demo** — this repository is a **QVAC-focused** workspace. AProof verifies whether a **QVAC local-first AI runtime** actually remained **local**, **sovereign**, and **policy compliant**, then produces **deterministic proofs** through the same seven-angle engine used in production (hashing, canonicalization, and anchoring infrastructure are unchanged).
 
-## What lives where
+This demo shows:
 
-| Path | Role |
-|------|------|
-| **`APROOF/`** | Backend Fastify API, proof pipeline, ingest, PGlite/Postgres, Vitest tests |
-| **`frontend/`** | Vite + React UI (proofs dashboard, sandbox, session auth) |
-| **`docs/`** | Top-level docs and archived reports |
-| **`scripts/`** | Shared tooling; **`scripts/live-ps1/`** powers `npm run test:live` (PowerShell) |
+- **Deterministic proof generation** — stable digests and evaluation through the normal pipeline  
+- **Seven-angle integrity evaluation** — policy through cross-system integrity  
+- **Local-first runtime verification** — on-device, local execution posture  
+- **Sovereignty violation detection** — intentional failure path with explicit engine copy  
+- **Optional Solana proof anchoring** — chain attestation separate from proof validity  
 
-Backend-focused docs also live under **`APROOF/docs/`**.
+---
 
-## Sandbox (short)
+## What QVAC is
 
-The **Sandbox** in the UI provisions a real testnet org and session (same routes and proof pipeline as production). Optional **demo scenarios** seed deterministic data through the same ingest path as production (`POST /events`). See **`docs/README.md`**.
+QVAC is a **local-first AI runtime** posture:
 
-## Demo Mode (guided workspace)
+- Inference runs **on-device** (or in a local sandbox runtime), not routed through a hosted model API as the primary path  
+- **No cloud dependency** is required for the demo’s clean path  
+- **No external AI gateway** is assumed for local-first verification  
 
-From the welcome screen, **Start Demo** signs you into a sandbox session and opens **`/app/proofs`**. In demo mode you get:
+The UI and docs here describe that model in product language; the backend uses real **`@qvac/sdk`** / **`@qvac/llm-llamacpp`** dependencies.
 
-- **Demo controls** (clean proof, failure, version update, reset) that call the same sandbox reset API as automated harnesses.
-- **Latest proof strip** at the top of the workspace: shows engine outcome vocabulary (**conformant / violated / flagged / unverifiable / pending**) and a **last action** line derived from the overview snapshot after each scenario—not from button labels.
-- **Baselines** tab is read-only and groups **active-by-default** angles (per rail) vs **optional** angles, with copy tied to real baseline state and rail defaults (`frontend/src/constants/rail-auto-enabled.ts`, aligned with `APROOF/src/baselines/angle-control.ts`).
+---
 
-Use **`npm run verify`** (root) before sharing the repo; use **`npm run dev:stack`** when you want the full Vite + API stack for manual demo review.
+## What AProof does
 
-### Devnet-only secure stack profile
+- **Evaluates runtime behavior** against baselines and policy tags derived from ingest (including QVAC scalars)  
+- **Verifies sovereignty / integrity** across seven angles where applicable  
+- **Produces deterministic proofs** — canonicalization and hashing are not demo shortcuts  
+- **Separates proof validity from anchor status** — a conformant proof can show `not_anchored` or anchor errors when Devnet RPC/funding fails  
 
-This repository now enforces a Devnet-only startup profile for demo stack runs:
+---
 
-- `npm run dev:stack` (or `npm run dev:stack:devnet`) always:
-  - stops existing listeners
-  - enforces `ANCHOR_MODE=solana-devnet`
-  - enforces `SOLANA_CLUSTER=devnet`
-  - enforces `APROOF_REQUIRE_DEVNET_FOR_DEMO=1`
-  - runs `anchor:devnet:smoke` preflight
-  - starts backend + frontend only if preflight succeeds
-  - runs under a supervised stack wrapper that auto-restarts the stack up to 3 times if the API process exits unexpectedly
+## Demo scenarios
 
-Always run `npm run dev:check` after startup.
+1. **Clean local-first inference** — **Run Clean Proof** (`qvac_sandbox_demo` + `clean_proof`): expect a **conformant** outcome through the normal pipeline.  
+2. **Sovereignty violation** — **Run Failure Proof** (`failure_proof`): expect violated/flagged proof and failure detail (e.g. sovereignty violation copy from the engine).  
+3. **Reset / replay-safe state** — **Reset Demo** (`prepare_only`): clears demo event/proof/failure counts for the sandbox workspace so you can re-run scenarios cleanly.  
 
-Sandbox demo routes now enforce Devnet by default (`APROOF_REQUIRE_DEVNET_FOR_DEMO=1` unless explicitly overridden). If devnet mode/config is missing, `/sandbox/session` and `/sandbox/reset` return `DEMO_REQUIRES_DEVNET` instead of silently running mock anchors.
+---
 
-## Run the backend
+## Seven-angle model
+
+Briefly, the **seven integrity angles** evaluated by the engine include:
+
+| Angle | Role (summary) |
+|--------|----------------|
+| `policy_integrity` | Policy tags and required rules (e.g. local-first / sovereignty tags for QVAC) |
+| `identity_access_integrity` | Who/what accessed runtime and credentials scope |
+| `operational_integrity` | Runtime availability, completion, error posture |
+| `model_identity_integrity` | Model/runtime identity and execution target |
+| `retrieval_integrity` | Retrieval locality vs remote/vector dependencies |
+| `deterministic_integrity` | Stable canonical event and hash inputs |
+| `cross_system_integrity` | External/cloud dependencies and egress |
+
+The QVAC sandbox uses a **hardwired seven-angle sandbox baseline** for demo clarity (`qvac_local_first_sandbox_baseline`); outcomes still flow through the **normal proof pipeline** — there is no parallel “demo-only” pass/fail engine.
+
+---
+
+## Local demo startup
+
+Use the **Vite proxy** in the browser (`http://127.0.0.1:5173`); do not use the raw API origin for app flows (cookies and paths expect the proxy).
+
+**Backend** (from `APROOF/`):
 
 ```bash
 cd APROOF
 npm install
-npm run dev
+npm run dev:qvac
 ```
 
-Default local DB is **PGlite** (file-backed under `APROOF/data/` when you run dev). Copy **`APROOF/.env.example`** to **`APROOF/.env`** for local overrides — that file is **gitignored** and must stay **untracked**. **`npm run release:preflight`** only fails if a `.env` / `.env.*` file (other than `.env.example`) is **committed**; untracked local env files are expected.
+`dev:qvac` sets stable demo defaults (e.g. PGlite, local QVAC demo mode, port **3000**). See **Environment** below.
 
-### Solana Devnet Anchoring (optional)
-
-Sandbox subjects/events stay sandbox/testnet demo data, but proof batch commitments can be written to real Solana Devnet when enabled.
-
-- Required env vars (in `APROOF/.env`, never committed):
-  - `ANCHOR_MODE=solana-devnet`
-  - `SOLANA_RPC_URL=https://api.devnet.solana.com`
-  - `SOLANA_CLUSTER=devnet`
-  - `SOLANA_KEYPAIR_PATH=/secure/path/anchor-devnet.json`
-  - `SOLANA_EXPLORER_BASE_URL=https://explorer.solana.com`
-- If `ANCHOR_MODE` is missing, backend preserves sandbox/mock anchoring behavior.
-- If `ANCHOR_MODE=solana-devnet` and config is invalid, anchoring fails with deterministic `SOLANA_CONFIG_INVALID` / `SOLANA_ANCHOR_FAILED` messages.
-- Never commit keypairs; private key material is never stored in DB/API/UI.
-- Wallet note template: `docs/SOLANA_DEVNET_WALLET_NOTE_TEMPLATE.md`.
-
-Useful commands:
-
-```bash
-cd APROOF
-npm run solana:devnet:wallet:init
-npm run solana:devnet:wallet:balance
-npm run anchor:devnet:test
-npm run anchor:devnet:smoke
-```
-
-### Self-contained Solana Devnet demo without Solana CLI
-
-- The backend can create a devnet wallet locally with `@solana/web3.js`.
-- Default wallet path is `APROOF/.local/solana/anchor-devnet.json` when `SOLANA_AUTOCREATE_DEVNET_WALLET=true`.
-- The wallet file is gitignored and should remain local-only.
-- Devnet SOL is requested through RPC (`requestAirdrop`) when balance is below `SOLANA_MIN_BALANCE_LAMPORTS` and `SOLANA_AUTO_AIRDROP_DEVNET=true`.
-- No real funds are used; this is devnet-only behavior and rejected for non-devnet clusters.
-- Proof batches still anchor to real Solana Devnet transactions and expose real `tx_signature` and `explorer_url`.
-
-Explorer verification:
-
-- Open `https://explorer.solana.com/tx/<TX_SIGNATURE>?cluster=devnet`
-
-### How Aproof Uses Solana
-
-- Aproof does not write raw customer/user payloads on-chain.
-- Aproof canonicalizes proof outputs and computes deterministic proof digests.
-- Digests are batched into a deterministic `root_hash`.
-- Only the batch commitment is anchored to Solana Devnet via Memo transaction.
-- Backend stores `tx_signature`, `explorer_url`, and anchor metadata.
-- UI links `Proof -> Batch Root -> Solana Transaction` for reviewer verification.
-- This provides verifiable existence/integrity with a timestamped external attestation trail.
-
-## Run the frontend
+**Frontend** (from `frontend/`):
 
 ```bash
 cd frontend
 npm install
-npm run dev
+npm run dev:qvac
 ```
 
-Open **`http://127.0.0.1:5173/`** and use **`/app/proofs`**. **Local development always uses the Vite dev server and its proxy** — the browser should load **`http://127.0.0.1:5173`** only; **do not** test the app by opening the raw API URL in the browser (that bypasses the proxy and invites CORS confusion). With `VITE_API_BASE_URL` unset, API paths are root-relative (for example `/proofs`, `/subjects`, `/health`) and Vite forwards them to **`VITE_API_PROXY_TARGET`**, or **`http://127.0.0.1:<APROOF_PORT or 3000>`** (`frontend/vite.config.ts` does **not** use shell **`PORT`** for the proxy target). **`strictPort: true`** keeps the UI on **5173** so HMR matches the page origin. Set **`VITE_API_BASE_URL`** only for a non-default API origin (e.g. staging).
-
-## Interactive testing (manual — official workflow)
-
-Use this for **manual** sandbox/UI checks. **Automated verification** (`npm run verify` from the repo root, `npm run test:live`, CI) is a **separate mode** from this interactive stack: automation does not require the Vite + proxy workflow below.
-
-**From the repository root** (install root deps once: `npm install`):
-
-1. **`npm run stop:stack`** — free dev ports (optional clean slate).
-2. **`npm run dev:stack`** — starts the **backend** (default **`:3000`**, or **`PORT`/`APROOF_PORT`** if set), then the **Vite** dev server (`:5173`), then waits until **Backend**, **Frontend**, and **Proxy** (`/health` through Vite) are all healthy. Only then prints **App ready at** (see terminal output).
-3. Wait until you see **App ready at: `http://127.0.0.1:5173/app/proofs`** — do not treat the stack as ready before that line.
-4. **Optional:** **`npm run dev:check`** in another terminal — same checks as startup: backend `/health` on the **resolved API port**, Vite on **:5173**, then **`/health` plus route guardrails through the proxy** (`GET /auth/session`, user-log routes, `POST /sandbox/session` probe). If an old API process is still running **without** newly added routes, the **Proxy** step fails with a clear “stale backend / restart from current source” message (Fastify **404** “Route … not found” behind the proxy). **Fix:** **`npm run stop:stack`**, start again from current source, **`npm run dev:check`**. **`npm run dev:user-log-routes`** runs only the proxy route probes (expects Vite + API already up).
-5. Open **`http://127.0.0.1:5173/app/proofs`**.
-6. Test sandbox or signed-in flow.
-7. **`npm run stop:stack`** when finished (or **Ctrl+C** in the `dev:stack` terminal).
-
-If the API or proxy is down, the dev UI shows a **top banner** and **Enter Sandbox** stays disabled until `/health` succeeds through the same path as the rest of the app (relative URLs → Vite proxy when `VITE_API_BASE_URL` is unset).
-
-## Verification
-
-**One-shot (repo root):** backend `verify:all`, frontend typecheck + Vitest + build, sandbox template parity:
+**Unified stack** (repository root — the directory that contains `APROOF/` and `frontend/`):
 
 ```bash
-npm run verify
+npm install
+npm run qvac:harness:dev
 ```
 
-**Backend (full) only:** from **`APROOF/`**:
+Waits for backend `/health`, then starts the frontend with the correct proxy target (same checks as the generic `dev:stack` pattern, but for QVAC `dev:qvac`).
+
+**Verification** (full repo gate — stops dev ports, runs backend `verify:all`, frontend tests/build, integrity, then QVAC harness):
 
 ```bash
-npm run verify:all
+npm run harness:repo
 ```
 
-Runs typecheck, build, unit tests, e2e tests, and stress inject.
-
-**Frontend:** from **`frontend/`** — `npm run typecheck`, `npm run test` (Vitest), `npm run build`.
-
-**CI:** push/PR to `main` / `master` runs `.github/workflows/ci.yml` (backend `verify:all`, frontend typecheck + test + build, sandbox template parity script).
-
-**Live harness (PowerShell, requires `npm run dev:live` in `APROOF/` on :3101):** from **`APROOF/`**:
+**QVAC harness only** (typecheck, QVAC tests, builds, diagnose logging):
 
 ```bash
-npm run test:live
+npm run qvac:harness:verify
 ```
 
-**Full harness (repo-root orchestrator):** from repository root, runs fresh PGlite + API `:3000` + live PS1 suite + e2e + stress (and optional Vite proxy checks):
+**Integrity / template parity** (no network):
 
 ```bash
-npm run harness:full
+npm run integrity
 ```
 
-`test:live` and `harness:full` are different workflows and use different API ports by default (`:3101` vs `:3000`).
-
-### Proof Detail verification display
-
-In the UI (`/app/proofs` -> open a proof -> **A. Summary**), verification runs automatically per selected proof via `GET /proofs/:proofId/verification`. The summary now appends:
-
-- `Verification`
-- `status` (`loading`, `valid`, `invalid`, `not_anchored`, `error`)
-- result copy (`Verified against anchored root`, `Mismatch with anchored root`, `No anchor found`, or `Verification error`)
-- optional `View Anchor ->` link when `explorer_url` is present
-
-## Deployment (production)
-
-See **`docs/DEPLOYMENT.md`** and optional **`docker-compose.yml`** (example: nginx + SPA + API). This is **not** the local `dev:stack` workflow.
-
-## Official clean release (source-only bundle)
-
-Use this when sharing **reviewer / investor / grant** drops — **not** a zip of your whole machine.
-
-**From the repository root** (not inside `APROOF/`):
+**Stop local listeners:**
 
 ```bash
-npm run release:preflight
-npm run release
+npm run stop:stack
 ```
 
-Or one step:
+---
+
+## Environment (QVAC demo)
+
+**Backend** — two supported profiles:
+
+### A — Local QVAC demo (default)
+
+| Variable | Expected |
+|----------|----------|
+| `APROOF_PORT` | `3000` (or your choice) |
+| `APROOF_DB_MODE` | `pglite` |
+| `APROOF_QVAC_DEMO_MODE` | `local` (or unset → local) |
+
+Fast proofs and **sandbox / local demo** anchor batches only. No Solana RPC is called for anchoring, even if `ANCHOR_MODE=solana-devnet` is set in `.env`.
+
+`npm run dev:qvac` sets **`APROOF_QVAC_DEMO_MODE=local`** and related defaults (see `APROOF/package.json`).
+
+### B — Real Solana devnet QVAC demo
+
+| Variable | Expected |
+|----------|----------|
+| `APROOF_QVAC_DEMO_MODE` | **`devnet`** |
+| `ANCHOR_MODE` | **`solana-devnet`** |
+| `SOLANA_CLUSTER` | **`devnet`** |
+| `SOLANA_RPC_URL` | Reliable devnet RPC URL |
+| `SOLANA_KEYPAIR_PATH` | Signer keypair JSON (or enable autocreate — see `APROOF/.env.example`) |
+| `SOLANA_AUTO_AIRDROP_DEVNET` | `true` optional — attempts airdrop when balance is low |
+
+On startup, the API runs **devnet readiness** checks (wallet, balance, optional airdrop). If the wallet cannot be funded, the process exits with an explicit error — it does not claim anchoring works.
+
+**Preflight:** from repo root or `APROOF/`:
 
 ```bash
-npm run release:pack
+npm run qvac:devnet:ready
 ```
 
-- **`release:preflight`** — fails if **git-tracked** `.env` / `.env.*` files (other than `.env.example`) appear under bundle paths. Local untracked `.env` files do **not** fail (normal development).
-- **`release`** — requires a **git checkout**; writes a **source-only** tree to **`tmp/release-bundle/aproof-project/`** (copy excludes `node_modules`, `dist`, secrets, etc., by filter).
+Prints wallet, balance, env validation, and **`READY_FOR_DEVNET_ANCHOR=true|false`**. Add `QVAC_DEVNET_READY_SUBMIT_MEMO=1` to optionally send one memo smoke transaction.
 
-**APROOF-only** bundle (subset, same hygiene rules): from **`APROOF/`** use `npm run release:preflight` and `npm run package:clean` / `npm run release:bundle`.
+**Frontend** — `npm run dev:qvac` / `.env.qvac`:
 
-## More detail
+| Variable | Expected |
+|----------|----------|
+| `VITE_API_PROXY_TARGET` | `http://127.0.0.1:3000` |
+| `VITE_STRICT_API_PROXY` | `1` |
 
-- UI ↔ API: `docs/reports/INTEGRATION-REPORT.md`
-- Ports, proxy: `APROOF/docs/INTEGRATION.md`
-- PGlite reset: `APROOF/docs/DEV-DB-RESET.md`
-- Production / ops: `docs/DEPLOYMENT.md`
+---
+
+## Devnet anchoring
+
+- **Proof generation** (digests, seven-angle outcomes) **works independently** from whether a Devnet memo transaction lands.  
+- **Public Solana Devnet RPC** may **429** or throttle; airdrops can fail — that affects **anchoring**, not whether the proof was computed correctly in the app.  
+- **Anchor failure does not invalidate proofs** — you may see `not_anchored`, `anchor_failed`, or similar on the snapshot while proof status remains **conformant** for a clean run.  
+
+Exact product wording when funding/RPC blocks submission:
+
+**“Solana devnet funding/RPC unavailable. Proof generated and hashed; transaction not submitted.”**
+
+**QVAC devnet preflight:** `npm run qvac:devnet:ready`. Broader context: **`docs/QVAC-ANCHORING.md`**, **`docs/QVAC-DEMO.md`**, **`docs/QVAC-HARNESS.md`**.
+
+---
+
+## Repository layout
+
+| Path | Role |
+|------|------|
+| `APROOF/` | Fastify API, proof pipeline, PGlite/Postgres, Vitest, QVAC integration |
+| `frontend/` | Vite + React QVAC demo UI |
+| `docs/` | QVAC demo, harness, anchoring docs |
+| `scripts/` | Stack orchestration, integrity, QVAC harness |
+
+---
+
+## Documentation
+
+- **`docs/QVAC-DEMO.md`** — how the QVAC sandbox demo works end-to-end  
+- **`docs/QVAC-HARNESS.md`** — harness scripts and verification commands  
+- **`docs/QVAC-ANCHORING.md`** — Devnet anchoring vs proof validity  
+
+Legacy / supplementary: **`docs/QVAC-SANDBOX-DEMO.md`**, **`docs/SANDBOX-EXPLORER-NOTES.md`** (marked legacy where generic sandbox wording remains).
+
+---
+
+## License / security
+
+Do not commit **`.env`**, keypairs, or secrets. Use **`APROOF/.env.example`** as a template. For reviewer bundles, use **`npm run release:pack`** from the repository root (see script output for hygiene rules).

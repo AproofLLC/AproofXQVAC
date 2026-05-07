@@ -66,15 +66,23 @@ import { buildSandboxSessionSuccessBody } from "./sandbox-session-response.js";
 import { clearEnvironmentGeneratedState, deleteEnvironmentSubjectGraph } from "./sandbox-env-reset.js";
 import {
   DEMO_SUBJECT_RAIL_ORDER,
+  QVAC_SANDBOX_TEMPLATE,
+  QVAC_SANDBOX_SUBJECT_ID,
+  QvacResetError,
+  SANDBOX_SCENARIO_TEMPLATES,
   demoSandboxSubjectId,
   isDemoSandboxAction,
   isSandboxScenarioTemplate,
+  prepareQvacSandboxDemoWorkspace,
+  qvacSandboxSubjectInternalId,
   runSandboxScenario,
 } from "./sandbox-scenario-runner.js";
 import { applySandboxRailBaselineShapes } from "../demo/sandbox-rail-baseline-shapes.js";
-import { runSandboxAnchorCoordinatorForSubject } from "../anchor/sandbox-anchor-coordinator.js";
-import { resolveAnchorMode, resolveSolanaDevnetConfig } from "../anchor/solana-devnet-anchor.js";
+import { runSandboxAnchorCoordinatorSerialized, QVAC_LOCAL_ANCHOR_COORDINATOR_BUDGET_MS } from "../anchor/sandbox-anchor-serialized.js";
 import { applyPersistedAnchorToProductProof } from "./apply-persisted-anchor-to-product-proof.js";
+import { shouldAwaitPostEventsAnchorCoordinator } from "../anchor/anchor-coordinator-blocking.js";
+import { qvacDemoUsesShortLocalAnchorBudget } from "../qvac/qvac-demo-mode-env.js";
+import { isQvacSandboxSubject } from "../qvac/qvac-sandbox-constants.js";
 import { buildSessionClearCookieHeader, buildSessionSetCookieHeader } from "./session-cookie.js";
 import {
   buildSubjectOverview,
@@ -115,6 +123,11 @@ import {
   updateEnvironmentMode,
 } from "./settings-service.js";
 import { RAIL_TYPES, type RailType } from "../protocol/angle-applicability.js";
+import { getQvacIntegrationStatus } from "../qvac/qvacAdapter.js";
+import { assertSandboxDevnetGate } from "./qvac-demo-sandbox-gate.js";
+import { buildQvacDemoDiagnoseResponse } from "./qvac-demo-diagnose.js";
+import { buildQvacHarnessStatusResponse } from "./qvac-harness-status.js";
+import { buildQvacAnchorDiagnosticsPayload } from "./qvac-anchor-diagnostics.js";
 
 /* ------------------------------------------------------------------ */
 /* Shared helpers (eliminates route duplication)                       */
@@ -232,40 +245,6 @@ function handleProofBuildError(
     .send(apiErrorEnvelope("INTERNAL_ERROR", "An unexpected error occurred while building the proof."));
 }
 
-function requireDevnetForSandboxDemo(
-  reply: { status: (code: number) => { send: (body: unknown) => unknown } },
-): boolean {
-  const guardEnabled = process.env.APROOF_REQUIRE_DEVNET_FOR_DEMO !== "0";
-  if (!guardEnabled) return true;
-  if (resolveAnchorMode(process.env) !== "solana-devnet") {
-    reply
-      .status(412)
-      .send(
-        apiErrorEnvelope(
-          "DEMO_REQUIRES_DEVNET",
-          "Sandbox demo requires ANCHOR_MODE=solana-devnet with valid Solana Devnet configuration.",
-        ),
-      );
-    return false;
-  }
-  try {
-    resolveSolanaDevnetConfig(process.env);
-    return true;
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    reply
-      .status(412)
-      .send(
-        apiErrorEnvelope(
-          "DEMO_REQUIRES_DEVNET",
-          "Sandbox demo requires valid Solana Devnet configuration.",
-          { detail: msg },
-        ),
-      );
-    return false;
-  }
-}
-
 function sendInternalValidated<T>(
   schema: { parse: (value: unknown) => T },
   payload: unknown,
@@ -356,6 +335,28 @@ export function buildServer(db: Db) {
     reply.status(200).send({ ok: true, status: "ok", service: "aproof" })
   );
 
+  app.get("/qvac/status", async (_request, reply) =>
+    reply.status(200).send(getQvacIntegrationStatus())
+  );
+
+  app.get("/qvac/demo/diagnose", async (request, reply) => {
+    const payload = await buildQvacDemoDiagnoseResponse(db, request);
+    return reply.status(200).send(payload);
+  });
+
+  app.get("/qvac/harness/status", async (request, reply) => {
+    const payload = await buildQvacHarnessStatusResponse(db, request);
+    return reply.status(200).send(payload);
+  });
+
+  app.get("/qvac/anchor/diagnostics", async (_request, reply) => {
+    const payload = await buildQvacAnchorDiagnosticsPayload(process.env);
+    return reply.status(200).send({
+      ok: true,
+      ...payload,
+    });
+  });
+
   /* ---- POST /events ---- */
   app.post("/events", async (request, reply) => {
     const requestedView = requestedProofView(request);
@@ -409,12 +410,40 @@ export function buildServer(db: Db) {
         receivedAt: result.proof_build_received_at,
         baselineControlByAngle,
       });
-      await runSandboxAnchorCoordinatorForSubject(db, {
+      let localAnchorCoordinatorTimedOut = false;
+      const anchorPromise = runSandboxAnchorCoordinatorSerialized(db, {
         subjectId: body.subject_id,
         organizationId: body.organization_id,
         environmentId: body.environment_id,
       });
+      const blockOnAnchor = shouldAwaitPostEventsAnchorCoordinator();
+      if (blockOnAnchor) {
+        if (qvacDemoUsesShortLocalAnchorBudget()) {
+          const raced = await Promise.race([
+            anchorPromise.then(() => "done" as const),
+            new Promise<"timeout">((resolve) =>
+              setTimeout(() => resolve("timeout"), QVAC_LOCAL_ANCHOR_COORDINATOR_BUDGET_MS),
+            ),
+          ]);
+          if (raced === "timeout") {
+            localAnchorCoordinatorTimedOut = true;
+            void anchorPromise.catch((err) => request.log.warn({ err }, "sandbox anchor coordinator (background)"));
+          }
+        } else {
+          await anchorPromise;
+        }
+      } else {
+        void anchorPromise.catch((err) =>
+          request.log.warn(
+            { err },
+            "sandbox anchor coordinator (background; set APROOF_ANCHOR_BLOCKING=true to await in POST /events)",
+          ),
+        );
+      }
       await applyPersistedAnchorToProductProof(db, result.event_id, product_proof);
+      if (localAnchorCoordinatorTimedOut && product_proof.anchor_status === "pending") {
+        product_proof.anchor_status = "anchor_pending";
+      }
     } catch (error) {
       return handleProofBuildError(error, request, reply);
     }
@@ -617,7 +646,12 @@ export function buildServer(db: Db) {
     const token = extractSessionToken(cookie);
     const session = await resolveSession(db, token);
     if (!session) {
-      reply.status(401).send(apiErrorEnvelope("UNAUTHORIZED", "Invalid or expired session."));
+      reply.status(401).send(
+        apiErrorEnvelope(
+          "UNAUTHORIZED",
+          "Missing or expired aproof_session. Start a sandbox session first or use the Vite proxy so cookies stay same-origin.",
+        ),
+      );
       return null;
     }
     return {
@@ -700,6 +734,37 @@ export function buildServer(db: Db) {
     const token = extractSessionToken(cookie);
     if (token) {
       const sess = await resolveSession(db, token);
+      if (sess) {
+        const [qvacSandboxSubject] = await db
+          .select({ id: subjects.id })
+          .from(subjects)
+          .where(
+            and(
+              eq(subjects.organizationId, sess.organization_id),
+              eq(subjects.environmentId, sess.environment_id),
+              eq(subjects.externalKey, QVAC_SANDBOX_SUBJECT_ID),
+            ),
+          )
+          .limit(1);
+        if (qvacSandboxSubject) {
+          try {
+            await clearEnvironmentGeneratedState(db, {
+              organizationId: sess.organization_id,
+              environmentId: sess.environment_id,
+            });
+            await deleteEnvironmentSubjectGraph(db, {
+              organizationId: sess.organization_id,
+              environmentId: sess.environment_id,
+            });
+            await prepareQvacSandboxDemoWorkspace(db, sess.organization_id, sess.environment_id);
+          } catch (err) {
+            request.log.warn(
+              { err, audit: true, action: "auth.sign_out.qvac_sandbox_reset_failed" },
+              "QVAC sandbox reset on sign-out failed",
+            );
+          }
+        }
+      }
       await signOut(db, token);
       if (sess) {
         request.log.info({ audit: true, action: "auth.sign_out", user_id: sess.user_id });
@@ -1114,6 +1179,13 @@ export function buildServer(db: Db) {
     const id = (request.params as { id: string }).id;
     if (!validateUuidParam(id, "id", reply)) return;
     if (!(await assertSubjectInScope(id, session, reply))) return;
+    const subject = await getSubject(db, {
+      subjectId: id,
+      organizationId: session.organizationId,
+      environmentId: session.environmentId,
+    });
+    const qvacTraceabilityProgressOnly =
+      subject !== null && isQvacSandboxSubject(subject.external_key, id, session.environmentId);
     const { limit, offset } = parseLimitOffset(request.query as Record<string, string | string[] | undefined>);
     const result = await listLineagesForSubject(db, {
       subjectId: id,
@@ -1121,6 +1193,7 @@ export function buildServer(db: Db) {
       environmentId: session.environmentId,
       limit,
       offset,
+      minEventsPerLineage: qvacTraceabilityProgressOnly ? 2 : undefined,
     });
     return reply.status(200).send({ items: result.items, page: pageMeta(limit, offset, result.total) });
   });
@@ -1189,7 +1262,11 @@ export function buildServer(db: Db) {
       organizationId: session.organizationId,
       environmentId: session.environmentId,
     });
-    return reply.status(200).send({ baselines: result });
+    const payload: Record<string, unknown> = { baselines: result.baselines };
+    if (result.qvac_sandbox_baseline) {
+      payload.qvac_sandbox_baseline = result.qvac_sandbox_baseline;
+    }
+    return reply.status(200).send(payload);
   });
 
   app.patch("/subjects/:id/baselines", async (request, reply) => {
@@ -1466,7 +1543,7 @@ export function buildServer(db: Db) {
 
   app.post("/sandbox/session", async (request, reply) => {
     try {
-      if (!requireDevnetForSandboxDemo(reply)) return;
+      if (!(await assertSandboxDevnetGate(db, reply, { kind: "session", body: request.body }))) return;
       const body = request.body as Record<string, unknown> | undefined;
       const templateRaw = body?.template;
       const template =
@@ -1510,11 +1587,24 @@ export function buildServer(db: Db) {
       let bootstrap: Awaited<ReturnType<typeof runSandboxScenario>> | undefined;
       if (template) {
         try {
-          bootstrap = await runSandboxScenario(db, {
-            organizationId: signUpResult.organization_id,
-            environmentId: signUpResult.environment_id,
-            template,
-          });
+          if (template === QVAC_SANDBOX_TEMPLATE) {
+            const primary_subject_id = await prepareQvacSandboxDemoWorkspace(
+              db,
+              signUpResult.organization_id,
+              signUpResult.environment_id,
+            );
+            bootstrap = {
+              template,
+              primary_subject_id,
+              subject_ids: [primary_subject_id],
+            };
+          } else {
+            bootstrap = await runSandboxScenario(db, {
+              organizationId: signUpResult.organization_id,
+              environmentId: signUpResult.environment_id,
+              template,
+            });
+          }
         } catch (err) {
           request.log.warn({ err, sandbox: true, template }, "sandbox scenario bootstrap failed");
           return reply
@@ -1558,7 +1648,7 @@ export function buildServer(db: Db) {
 
   app.post("/sandbox/reset", async (request, reply) => {
     try {
-      if (!requireDevnetForSandboxDemo(reply)) return;
+      if (!(await assertSandboxDevnetGate(db, reply, { kind: "reset", body: request.body }))) return;
       const session = await authenticateSession(db, request, reply);
       if (!session) return;
 
@@ -1578,104 +1668,340 @@ export function buildServer(db: Db) {
       }
 
       const body = request.body as Record<string, unknown> | undefined;
-      const templateRaw = body?.template;
+      if (body === undefined || body === null) {
+        return reply.status(400).send(
+          apiErrorEnvelope("INVALID_BODY", "JSON request body required for /sandbox/reset.", {
+            expected: { template: "qvac_sandbox_demo", demo_action: "clean_proof | failure_proof | prepare_only | runtime_upgrade" },
+            hint_proxy:
+              "If the body is empty in DevTools but looks correct in code, the Vite API proxy target must be the APROOF port (not :5173 / :4173).",
+          }),
+        );
+      }
+
+      const templateRaw = body.template;
       const template =
         typeof templateRaw === "string" && templateRaw.trim().length > 0 ? templateRaw.trim() : "";
       if (!isSandboxScenarioTemplate(template)) {
         return reply
           .status(400)
-          .send(apiErrorEnvelope("INVALID_BODY", "A valid sandbox template is required for replay."));
+          .send(
+            apiErrorEnvelope("INVALID_BODY", "A valid sandbox template is required for replay.", {
+              received_template: templateRaw ?? null,
+              allowed_templates: [...SANDBOX_SCENARIO_TEMPLATES],
+              hint_auth:
+                "If you received 400 before any ingest, ensure this request included the aproof_session cookie (same-site as the API, or use the Vite proxy).",
+              hint_proxy:
+                "An empty or mangled JSON body from the browser usually means the dev proxy target points at the SPA port (5173/4173) instead of APROOF.",
+            }),
+          );
       }
 
-      const demoActionRaw = body?.demo_action;
-      const demoRailRaw = body?.demo_rail;
+      const demoRailPeek = body.demo_rail;
+      if (template === QVAC_SANDBOX_TEMPLATE) {
+        const railStr = typeof demoRailPeek === "string" ? demoRailPeek.trim() : "";
+        if (railStr.length > 0) {
+          return reply.status(400).send(
+            apiErrorEnvelope(
+              "INVALID_BODY",
+              "QVAC sandbox demo does not accept demo_rail. Use demo_action clean_proof, failure_proof, runtime_upgrade, or prepare_only.",
+              { demo_rail: demoRailPeek },
+            ),
+          );
+        }
+      }
+
+      const rawDemoActionPeek = body.demo_action;
+      if (
+        template === "demo_all_rails" &&
+        rawDemoActionPeek !== undefined &&
+        rawDemoActionPeek !== null &&
+        String(rawDemoActionPeek).trim() === "failure_proof"
+      ) {
+        return reply.status(400).send(
+          apiErrorEnvelope(
+            "INVALID_BODY",
+            'demo_action "failure_proof" is only valid with template qvac_sandbox_demo. For demo_all_rails targeted replay, send demo_action "failure" with demo_rail.',
+          ),
+        );
+      }
+
+      let prepareOnly = body.prepare_only === true;
+      let demoActionRaw = body.demo_action;
+
+      if (demoActionRaw !== undefined && demoActionRaw !== null) {
+        const rawTrim = String(demoActionRaw).trim();
+        if (rawTrim === "failure_proof") {
+          demoActionRaw = "failure";
+        } else if (rawTrim === "prepare_only") {
+          if (template !== QVAC_SANDBOX_TEMPLATE) {
+            return reply.status(400).send(
+              apiErrorEnvelope(
+                "INVALID_BODY",
+                'demo_action "prepare_only" is only valid with template qvac_sandbox_demo.',
+                { template },
+              ),
+            );
+          }
+          prepareOnly = true;
+          demoActionRaw = undefined;
+        }
+      }
+
+      if (prepareOnly && template !== QVAC_SANDBOX_TEMPLATE) {
+        return reply
+          .status(400)
+          .send(
+            apiErrorEnvelope(
+              "INVALID_BODY",
+              "prepare_only is only supported for the QVAC sandbox demo template.",
+            ),
+          );
+      }
+
+      const demoRailRaw = body.demo_rail;
       const hasTargeted =
         demoActionRaw !== undefined && demoActionRaw !== null && String(demoActionRaw).trim() !== "";
 
+      const qvacLog =
+        template === QVAC_SANDBOX_TEMPLATE
+          ? (msg: string) => {
+              const line = `[QVAC-RESET] ${msg}`;
+              console.info(line);
+              request.log.info(line);
+            }
+          : undefined;
+
+      const qvacErrorDemoAction =
+        template !== QVAC_SANDBOX_TEMPLATE
+          ? ""
+          : prepareOnly
+            ? "prepare_only"
+            : hasTargeted && typeof body.demo_action === "string"
+              ? body.demo_action.trim()
+              : "prepare_workspace";
+
       let bootstrap: Awaited<ReturnType<typeof runSandboxScenario>>;
       try {
+        if (qvacLog) {
+          qvacLog("start");
+          qvacLog("session ok");
+          qvacLog("template ok");
+        }
         if (hasTargeted) {
           const demo_action = String(demoActionRaw).trim();
-          if (!isDemoSandboxAction(demo_action)) {
-            return reply
-              .status(400)
-              .send(
-                apiErrorEnvelope("INVALID_BODY", "demo_action must be clean_proof, failure, or version_update."),
-              );
-          }
-          if (template !== "demo_all_rails") {
-            return reply
-              .status(400)
-              .send(
+          if (template === QVAC_SANDBOX_TEMPLATE) {
+            if (demo_action !== "clean_proof" && demo_action !== "failure" && demo_action !== "runtime_upgrade") {
+              return reply.status(400).send(
                 apiErrorEnvelope(
                   "INVALID_BODY",
-                  "Targeted demo replay requires template demo_all_rails.",
+                  "QVAC targeted replay supports demo_action clean_proof, failure_proof, or runtime_upgrade only.",
+                  { received: demo_action },
                 ),
               );
-          }
-          const railStr = typeof demoRailRaw === "string" ? demoRailRaw.trim() : "";
-          if (!railStr || !(RAIL_TYPES as readonly string[]).includes(railStr)) {
-            return reply
-              .status(400)
-              .send(apiErrorEnvelope("INVALID_BODY", "demo_rail must be a valid rail type."));
-          }
-          const demo_rail = railStr as RailType;
-          bootstrap = await runSandboxScenario(db, {
-            organizationId: session.organizationId,
-            environmentId: session.environmentId,
-            template: "demo_all_rails",
-            targeted: { rail: demo_rail, demo_action },
-          });
-        } else {
-          await clearEnvironmentGeneratedState(db, {
-            organizationId: session.organizationId,
-            environmentId: session.environmentId,
-          });
-
-          const subjectRows = await db
-            .select({ id: subjects.id, railType: subjects.railType })
-            .from(subjects)
-            .where(
-              and(
-                eq(subjects.organizationId, session.organizationId),
-                eq(subjects.environmentId, session.environmentId),
-              ),
-            );
-
-          if (subjectRows.length > 0) {
-            for (const row of subjectRows) {
-              await applySandboxRailBaselineShapes(db, {
-                organizationId: session.organizationId,
-                environmentId: session.environmentId,
-                subjectId: row.id,
-                rail: row.railType as RailType,
-              });
             }
-            const subject_ids_by_rail: Record<string, string> = {};
-            for (const row of subjectRows) {
-              subject_ids_by_rail[row.railType] = row.id;
-            }
-            bootstrap = {
-              template,
-              primary_subject_id: subject_ids_by_rail.model ?? subjectRows[0]!.id,
-              subject_ids: subjectRows.map((r) => r.id),
-              subject_ids_by_rail,
-            };
-          } else {
-            await deleteEnvironmentSubjectGraph(db, {
-              organizationId: session.organizationId,
-              environmentId: session.environmentId,
-            });
             bootstrap = await runSandboxScenario(db, {
               organizationId: session.organizationId,
               environmentId: session.environmentId,
-              template,
+              template: QVAC_SANDBOX_TEMPLATE,
+              qvac_demo_action: demo_action as "clean_proof" | "failure" | "runtime_upgrade",
+              qvac_reset_log: qvacLog,
             });
+          } else {
+            if (!isDemoSandboxAction(demo_action)) {
+              return reply.status(400).send(
+                apiErrorEnvelope(
+                  "INVALID_BODY",
+                  "Invalid demo_action for targeted replay.",
+                  {
+                    received: demo_action,
+                    allowed: ["clean_proof", "failure", "failure_proof", "version_update"],
+                    qvac_reset:
+                      "For QVAC workspace reset (no ingest), send demo_action: \"prepare_only\" or prepare_only: true without other demo_action.",
+                  },
+                ),
+              );
+            }
+            if (template !== "demo_all_rails") {
+              return reply
+                .status(400)
+                .send(
+                  apiErrorEnvelope(
+                    "INVALID_BODY",
+                    "Targeted demo replay for non-QVAC templates requires template demo_all_rails.",
+                  ),
+                );
+            }
+            const railStr = typeof demoRailRaw === "string" ? demoRailRaw.trim() : "";
+            if (!railStr || !(RAIL_TYPES as readonly string[]).includes(railStr)) {
+              return reply
+                .status(400)
+                .send(apiErrorEnvelope("INVALID_BODY", "demo_rail must be a valid rail type."));
+            }
+            const demo_rail = railStr as RailType;
+            bootstrap = await runSandboxScenario(db, {
+              organizationId: session.organizationId,
+              environmentId: session.environmentId,
+              template: "demo_all_rails",
+              targeted: { rail: demo_rail, demo_action },
+            });
+          }
+        } else {
+          try {
+            await clearEnvironmentGeneratedState(db, {
+              organizationId: session.organizationId,
+              environmentId: session.environmentId,
+            });
+          } catch (e) {
+            if (template === QVAC_SANDBOX_TEMPLATE) {
+              throw new QvacResetError(
+                "qvac_template_resolution",
+                e instanceof Error ? e.message : String(e),
+                { cause: e },
+              );
+            }
+            throw e;
+          }
+          if (qvacLog) qvacLog("state_reset ok");
+
+          if (prepareOnly && template === QVAC_SANDBOX_TEMPLATE) {
+            try {
+              await deleteEnvironmentSubjectGraph(db, {
+                organizationId: session.organizationId,
+                environmentId: session.environmentId,
+              });
+            } catch (e) {
+              throw new QvacResetError(
+                "qvac_template_resolution",
+                e instanceof Error ? e.message : String(e),
+                { cause: e },
+              );
+            }
+            let primary_subject_id: string;
+            try {
+              primary_subject_id = await prepareQvacSandboxDemoWorkspace(
+                db,
+                session.organizationId,
+                session.environmentId,
+              );
+            } catch (e) {
+              if (e instanceof QvacResetError) throw e;
+              throw new QvacResetError(
+                "qvac_subject_resolution",
+                e instanceof Error ? e.message : String(e),
+                { cause: e },
+              );
+            }
+            if (qvacLog) {
+              qvacLog("subject ok");
+              qvacLog("response build");
+            }
+            bootstrap = {
+              template,
+              primary_subject_id,
+              subject_ids: [primary_subject_id],
+            };
+          } else {
+            const subjectRows = template === QVAC_SANDBOX_TEMPLATE
+              ? []
+              : await db
+                  .select({ id: subjects.id, railType: subjects.railType })
+                  .from(subjects)
+                  .where(
+                    and(
+                      eq(subjects.organizationId, session.organizationId),
+                      eq(subjects.environmentId, session.environmentId),
+                    ),
+                  );
+
+            if (subjectRows.length > 0) {
+              for (const row of subjectRows) {
+                await applySandboxRailBaselineShapes(db, {
+                  organizationId: session.organizationId,
+                  environmentId: session.environmentId,
+                  subjectId: row.id,
+                  rail: row.railType as RailType,
+                });
+              }
+              const subject_ids_by_rail: Record<string, string> = {};
+              for (const row of subjectRows) {
+                subject_ids_by_rail[row.railType] = row.id;
+              }
+              bootstrap = {
+                template,
+                primary_subject_id: subject_ids_by_rail.model ?? subjectRows[0]!.id,
+                subject_ids: subjectRows.map((r) => r.id),
+                subject_ids_by_rail,
+              };
+            } else {
+              try {
+                await deleteEnvironmentSubjectGraph(db, {
+                  organizationId: session.organizationId,
+                  environmentId: session.environmentId,
+                });
+              } catch (e) {
+                if (template === QVAC_SANDBOX_TEMPLATE) {
+                  throw new QvacResetError(
+                    "qvac_template_resolution",
+                    e instanceof Error ? e.message : String(e),
+                    { cause: e },
+                  );
+                }
+                throw e;
+              }
+              if (template === QVAC_SANDBOX_TEMPLATE) {
+                let primary_subject_id: string;
+                try {
+                  primary_subject_id = await prepareQvacSandboxDemoWorkspace(
+                    db,
+                    session.organizationId,
+                    session.environmentId,
+                  );
+                } catch (e) {
+                  if (e instanceof QvacResetError) throw e;
+                  throw new QvacResetError(
+                    "qvac_subject_resolution",
+                    e instanceof Error ? e.message : String(e),
+                    { cause: e },
+                  );
+                }
+                if (qvacLog) {
+                  qvacLog("subject ok");
+                  qvacLog("response build");
+                }
+                bootstrap = {
+                  template,
+                  primary_subject_id,
+                  subject_ids: [primary_subject_id],
+                };
+              } else {
+                bootstrap = await runSandboxScenario(db, {
+                  organizationId: session.organizationId,
+                  environmentId: session.environmentId,
+                  template,
+                });
+              }
+            }
           }
 
           demoStateCache.delete(`${session.organizationId}:${session.environmentId}`);
         }
+        if (qvacLog) qvacLog("response sent");
       } catch (err) {
+        if (template === QVAC_SANDBOX_TEMPLATE) {
+          const message = err instanceof Error ? err.message : String(err);
+          const stage = err instanceof QvacResetError ? err.stage : "unknown";
+          request.log.error({ err, sandbox: true, template, stage }, "[QVAC-RESET] failed");
+          return reply.status(500).send({
+            ok: false,
+            error: {
+              code: "QVAC_SANDBOX_RESET_FAILED",
+              message,
+              stage,
+              template: QVAC_SANDBOX_TEMPLATE,
+              demo_action: qvacErrorDemoAction,
+            },
+          });
+        }
         request.log.warn({ err, sandbox: true, template }, "sandbox replay failed");
         return reply
           .status(500)
@@ -1688,6 +2014,7 @@ export function buildServer(db: Db) {
         organization_id: session.organizationId,
         environment_id: session.environmentId,
         template,
+        prepare_only: !hasTargeted && prepareOnly && template === QVAC_SANDBOX_TEMPLATE,
         demo_targeted: hasTargeted,
         demo_rail: hasTargeted ? String(demoRailRaw ?? "").trim() : null,
         demo_action: hasTargeted ? String(demoActionRaw ?? "").trim() : null,
@@ -1708,9 +2035,17 @@ export function buildServer(db: Db) {
 
   app.get("/sandbox/demo-state", async (request, reply) => {
     try {
-      if (!requireDevnetForSandboxDemo(reply)) return;
       const session = await authenticateSession(db, request, reply);
       if (!session) return;
+      if (
+        !(await assertSandboxDevnetGate(db, reply, {
+          kind: "demo-state",
+          organizationId: session.organizationId,
+          environmentId: session.environmentId,
+        }))
+      ) {
+        return;
+      }
 
       const cacheKey = `${session.organizationId}:${session.environmentId}`;
       const cached = demoStateCache.get(cacheKey);
@@ -1725,6 +2060,18 @@ export function buildServer(db: Db) {
 
       const subjectsByRail: Record<string, unknown> = {};
       const overviews: Record<string, unknown> = {};
+
+      const qvacSubjectId = qvacSandboxSubjectInternalId(session.environmentId);
+      const qvacOverview = await buildSubjectOverview(db, {
+        subjectId: qvacSubjectId,
+        organizationId: session.organizationId,
+        environmentId: session.environmentId,
+        environmentName: session.environmentName ?? env?.name ?? "sandbox",
+      });
+      if (qvacOverview) {
+        subjectsByRail.qvac = { subject_id: qvacSubjectId, rail: QVAC_SANDBOX_SUBJECT_ID };
+        overviews.qvac = qvacOverview;
+      }
 
       for (const rail of DEMO_SUBJECT_RAIL_ORDER) {
         const subjectId = demoSandboxSubjectId(session.environmentId, rail);

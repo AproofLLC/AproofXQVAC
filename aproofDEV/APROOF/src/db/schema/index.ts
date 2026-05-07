@@ -567,6 +567,10 @@ export const anchorBatches = pgTable(
     anchorPayload: text("anchor_payload"),
     status: anchorBatchStatusEnum("status").notNull().default("pending"),
     errorMessage: text("error_message"),
+    /** Observed Solana ledger slot after confirmation (devnet/live), when available. */
+    onChainSlot: text("on_chain_slot"),
+    /** Stable taxonomy step when status=failed (e.g. rpc_rate_limited_429). */
+    rpcFailureStep: text("rpc_failure_step"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

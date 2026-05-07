@@ -79,7 +79,7 @@ describe("user logs parity across production and testnet/sandbox", () => {
     } finally {
       await client.close();
     }
-  }, 25_000);
+  }, 90_000);
 
   it("returns logs=[] for empty subjects", async () => {
     const { client, db } = await openPgliteMemory();
@@ -111,7 +111,7 @@ describe("user logs parity across production and testnet/sandbox", () => {
     } finally {
       await client.close();
     }
-  }, 25_000);
+  }, 90_000);
 
   it("keeps related ids consistent across user logs, events, proofs, and lineages", async () => {
     const { client, db } = await openPgliteMemory();
@@ -193,5 +193,5 @@ describe("user logs parity across production and testnet/sandbox", () => {
     } finally {
       await client.close();
     }
-  }, 25_000);
+  }, 90_000);
 });

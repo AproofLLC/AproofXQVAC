@@ -4,7 +4,7 @@
  *
  * Usage: npm run dev:verify:routes
  */
-import "dotenv/config";
+import "../src/config/load-env.js";
 import { getResolvedPgliteDataDirectory, openPgliteDb, pgliteResetCliBlockedReason } from "../src/db/pglite.js";
 import { buildServer } from "../src/http/server.js";
 

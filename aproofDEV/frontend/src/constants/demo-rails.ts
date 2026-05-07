@@ -1,4 +1,4 @@
-/** Display order for multi-subject Demo Mode (matches backend `DEMO_SUBJECT_RAIL_ORDER`). */
+/** Rail labels for internal session maps (matches backend `DEMO_SUBJECT_RAIL_ORDER`; QVAC UI does not emphasize these). */
 export const DEMO_RAIL_OPTIONS = [
   { rail: "model", label: "Model" },
   { rail: "agent", label: "Agent" },

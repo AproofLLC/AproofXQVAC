@@ -1,4 +1,6 @@
 import {
+  SESSION_LAST_INGEST_RESULT_KEY,
+  SESSION_PENDING_PROOF_ID_KEY,
   SESSION_SANDBOX_PRIMARY_SUBJECT_KEY,
   SESSION_SANDBOX_SUBJECT_MAP_KEY,
   SESSION_SANDBOX_TEMPLATE_KEY,
@@ -29,6 +31,12 @@ export function persistSandboxClientStateFromApiBody(data: unknown): void {
     if (isRailSubjectMap(byRail)) {
       sessionStorage.setItem(SESSION_SANDBOX_SUBJECT_MAP_KEY, JSON.stringify(byRail));
     }
+    const pendingProof = o.qvac_demo_primary_proof_id;
+    if (typeof pendingProof === "string" && pendingProof.length > 0) {
+      sessionStorage.setItem(SESSION_PENDING_PROOF_ID_KEY, pendingProof);
+    } else {
+      sessionStorage.removeItem(SESSION_PENDING_PROOF_ID_KEY);
+    }
   } catch {
     /* sessionStorage unavailable */
   }
@@ -48,6 +56,8 @@ export function clearSandboxClientState(): void {
     sessionStorage.removeItem(SESSION_SANDBOX_TEMPLATE_KEY);
     sessionStorage.removeItem(SESSION_SANDBOX_PRIMARY_SUBJECT_KEY);
     sessionStorage.removeItem(SESSION_SANDBOX_SUBJECT_MAP_KEY);
+    sessionStorage.removeItem(SESSION_PENDING_PROOF_ID_KEY);
+    sessionStorage.removeItem(SESSION_LAST_INGEST_RESULT_KEY);
   } catch {
     /* ignore */
   }

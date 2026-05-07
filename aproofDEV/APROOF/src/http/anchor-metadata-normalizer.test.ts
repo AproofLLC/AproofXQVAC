@@ -2,6 +2,17 @@ import { describe, expect, it } from "vitest";
 import { normalizeAnchorMetadata } from "./anchor-metadata-normalizer.js";
 
 describe("normalizeAnchorMetadata", () => {
+  it("maps confirmation_pending from anchor_status when tx is present", () => {
+    const out = normalizeAnchorMetadata({
+      anchor_mode: "solana-devnet",
+      anchor_status: "confirmation_pending",
+      tx_signature: "sig1",
+      explorer_url: "https://explorer.solana.com/tx/sig1?cluster=devnet",
+    });
+    expect(out.status).toBe("confirmation_pending");
+    expect(out.network).toBe("solana-devnet");
+  });
+
   it("returns canonical fields for solana devnet row", () => {
     const out = normalizeAnchorMetadata(
       {
@@ -42,6 +53,17 @@ describe("normalizeAnchorMetadata", () => {
     expect(out.anchored_at).toBe("2026-01-01T00:00:00.000Z");
   });
 
+  it("keeps solana-devnet network label when devnet mode has no chain tx yet (no silent sandbox collapse)", () => {
+    const out = normalizeAnchorMetadata({
+      batch_id: "b1",
+      anchor_mode: "solana-devnet",
+      tx_signature: null,
+      anchor_status: "anchored",
+    });
+    expect(out.network).toBe("solana-devnet");
+    expect(out.cluster).toBeNull();
+  });
+
   it("returns pending when missing anchor in devnet mode", () => {
     const out = normalizeAnchorMetadata(null, { anchoringEnabled: true });
     expect(out.status).toBe("pending");
@@ -69,7 +91,7 @@ describe("normalizeAnchorMetadata", () => {
       tx_signature: null,
       explorer_url: null,
     });
-    expect(out.network).toBe("sandbox");
+    expect(out.network).toBe("solana-sandbox");
     expect(out.cluster).toBeNull();
     expect(out.status).toBe("mocked");
   });

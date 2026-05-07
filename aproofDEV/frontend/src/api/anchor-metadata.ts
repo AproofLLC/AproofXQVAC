@@ -10,7 +10,7 @@ export type CanonicalAnchorMetadata = {
   tx_signature: string | null;
   explorer_url: string | null;
   wallet_public_key: string | null;
-  status: "pending" | "confirmed" | "failed" | "mocked" | "disabled";
+  status: "pending" | "confirmed" | "failed" | "mocked" | "disabled" | "confirmation_pending";
   confirmation_status: string | null;
   anchored_at: string | null;
   created_at: string | null;
@@ -21,7 +21,10 @@ function asString(v: unknown): string | null {
   return typeof v === "string" && v.trim().length > 0 ? v : null;
 }
 
-export function normalizeAnchorMetadataFromApi(input: unknown): CanonicalAnchorMetadata {
+export function normalizeAnchorMetadataFromApi(
+  input: unknown,
+  opts?: { forceLocalSandbox?: boolean },
+): CanonicalAnchorMetadata {
   const i = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
   const tx = asString(i.tx_signature) ?? asString(i.anchor_tx_hash);
   /** Prefer proof-record `anchor_batch_id` over normalized `batch_id` so UI matches `product_proof` (Summary). */
@@ -31,41 +34,75 @@ export function normalizeAnchorMetadataFromApi(input: unknown): CanonicalAnchorM
   const mode =
     rawMode === "solana-devnet" || rawMode === "sandbox" || rawMode === "mock" || rawMode === "disabled"
       ? rawMode
-      : (rawNetwork === "solana-devnet" ? "solana-devnet" : "mock");
-  const network =
-    mode === "solana-devnet"
-      ? "solana-devnet"
-      : mode === "sandbox"
-        ? "sandbox"
-        : mode === "disabled"
+      : rawNetwork === "solana-devnet"
+        ? "solana-devnet"
+        : rawNetwork === "solana-sandbox"
           ? "sandbox"
           : "mock";
-  const anchoredAt = asString(i.anchored_at) ?? asString(i.anchor_timestamp);
+  const realDevnet = mode === "solana-devnet" && Boolean(tx);
+  const network = realDevnet
+    ? "solana-devnet"
+    : mode === "solana-devnet"
+      ? "solana-devnet"
+      : mode === "sandbox"
+        ? "solana-sandbox"
+        : mode === "disabled"
+          ? "solana-sandbox"
+          : "mock";
+  const anchorStatusApi = asString(i.anchor_status);
   const explicitStatus = asString(i.status);
-  const status: "pending" | "confirmed" | "failed" | "mocked" | "disabled" =
+  const proofCountRaw = i.proof_count ?? i.anchor_proof_count;
+  const proofCountVal = typeof proofCountRaw === "number" && Number.isFinite(proofCountRaw) ? proofCountRaw : null;
+  const proofIdsRaw = Array.isArray(i.proof_ids)
+    ? i.proof_ids
+    : Array.isArray(i.anchor_proof_ids)
+      ? i.anchor_proof_ids
+      : [];
+  const proofIds = proofIdsRaw.filter((x): x is string => typeof x === "string");
+  /** When `proof_ids` is present, count must match list length (batch metadata must not under-report). */
+  const proofCountSynced =
+    proofIds.length > 0 ? proofIds.length : proofCountVal !== null ? proofCountVal : null;
+  const status: "pending" | "confirmed" | "failed" | "mocked" | "disabled" | "confirmation_pending" =
     explicitStatus === "pending" ||
     explicitStatus === "confirmed" ||
     explicitStatus === "failed" ||
     explicitStatus === "mocked" ||
-    explicitStatus === "disabled"
+    explicitStatus === "disabled" ||
+    explicitStatus === "confirmation_pending"
       ? explicitStatus
+      : anchorStatusApi === "anchor_failed"
+        ? "failed"
+      : anchorStatusApi === "confirmation_pending" && tx && realDevnet
+        ? "confirmation_pending"
+      : anchorStatusApi === "pending" || anchorStatusApi === "anchor_pending" || anchorStatusApi === "batched"
+        ? "pending"
       : asString(i.error_message)
         ? "failed"
         : mode === "disabled"
           ? "disabled"
-          : tx
-            ? (mode === "solana-devnet" ? "confirmed" : "mocked")
-            : batch
-              ? (mode === "solana-devnet" ? "pending" : "mocked")
-              : (mode === "solana-devnet" ? "pending" : "mocked");
-  const explorer = mode === "solana-devnet" && tx ? asString(i.explorer_url) : null;
+          : tx && realDevnet && anchorStatusApi === "anchored"
+            ? "confirmed"
+          : tx && realDevnet
+            ? "confirmed"
+          : batch && realDevnet
+              ? "pending"
+          : batch
+            ? "mocked"
+            : mode === "solana-devnet"
+              ? "pending"
+              : "mocked";
+  const anchoredAt = asString(i.anchored_at) ?? asString(i.anchor_timestamp);
+  const explorer =
+    mode === "solana-devnet" && tx
+      ? asString(i.explorer_url) ?? asString(i.anchor_explorer_url)
+      : null;
   const wallet = mode === "solana-devnet" && tx ? asString(i.wallet_public_key) : null;
-  return {
+  const out: CanonicalAnchorMetadata = {
     anchor_id: asString(i.anchor_id) ?? batch,
     batch_id: batch,
     root_hash: asString(i.root_hash) ?? asString(i.anchor_root_hash),
-    proof_count: typeof i.proof_count === "number" ? i.proof_count : null,
-    proof_ids: Array.isArray(i.proof_ids) ? i.proof_ids.filter((x): x is string => typeof x === "string") : [],
+    proof_count: proofCountSynced,
+    proof_ids: proofIds,
     network,
     cluster: mode === "solana-devnet" ? (asString(i.cluster) ?? "devnet") : null,
     anchor_mode: mode,
@@ -78,6 +115,18 @@ export function normalizeAnchorMetadataFromApi(input: unknown): CanonicalAnchorM
     created_at: asString(i.created_at),
     error_message: asString(i.error_message),
   };
+  if (opts?.forceLocalSandbox) {
+    return {
+      ...out,
+      network: "solana-sandbox",
+      anchor_mode: "sandbox",
+      cluster: null,
+      tx_signature: null,
+      explorer_url: null,
+      wallet_public_key: null,
+    };
+  }
+  return out;
 }
 
 export function shortHash(value: string | null, prefix = 8, suffix = 8): string {

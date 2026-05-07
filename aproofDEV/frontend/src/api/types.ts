@@ -94,6 +94,7 @@ export type ProofListSummary = {
   event_type: string;
   event_timestamp: string;
   proof_status: string;
+  proof_summary: string;
   proof_sufficiency: string;
   flags_count: number;
   highest_severity: string | null;
@@ -103,6 +104,11 @@ export type ProofListSummary = {
   failure_locator_summary: { angle: string; step: string; reason_code: string } | null;
   failed_angles: string[];
   primary_failure_category: string | null;
+  qvac_demo_action?: "clean_proof" | "failure_proof" | "runtime_upgrade";
+  qvac_scenario_label?: string;
+  qvac_scenario_summary?: string;
+  qvac_expected_lineage_behavior?: "new_lineage_initial_version" | "preserve_lineage_increment_version";
+  qvac_previous_event_version?: number;
 };
 
 /** Single angle row inside `product_proof.angles` (internal view). */
@@ -146,12 +152,15 @@ export type ProductProof = {
   anchor_status: string;
   anchor_batch_id?: string | null;
   anchor_chain?: string | null;
+  anchor_mode?: string | null;
   anchor_payload?: string | null;
   anchor_tx_hash?: string | null;
   anchor_explorer_url?: string | null;
   anchor_wallet_public_key?: string | null;
   anchor_confirmation_status?: string | null;
   anchor_error_message?: string | null;
+  anchor_failure_step?: string | null;
+  anchor_on_chain_slot?: string | null;
   anchor_root_hash?: string | null;
   anchor_proof_count?: number | null;
   anchor_proof_ids?: string[] | null;
@@ -172,6 +181,11 @@ export type ProductProof = {
   verifier_version?: string;
   proof_digest?: string;
   failure_locator?: Record<string, unknown> | null;
+  qvac_demo_action?: "clean_proof" | "failure_proof" | "runtime_upgrade";
+  qvac_scenario_label?: string;
+  qvac_scenario_summary?: string;
+  qvac_expected_lineage_behavior?: "new_lineage_initial_version" | "preserve_lineage_increment_version";
+  qvac_previous_event_version?: number;
 };
 
 /** Full GET /proofs/:id envelope (internal). */
@@ -211,7 +225,7 @@ export type ProofVerification = {
   subject_id: string | null;
   event_id: string | null;
   batch_id: string | null;
-  verification_status: "valid" | "invalid" | "not_anchored" | "error";
+  verification_status: "valid" | "invalid" | "not_anchored" | "local_valid" | "error";
   computed_root_hash: string | null;
   anchored_root_hash: string | null;
   proof_digest: string | null;
@@ -244,6 +258,10 @@ export type EventListItem = {
   proof_id: string | null;
   linked_proof_refs?: { proof_id: string | null }[];
   related_failure_refs?: Array<{ failure_id: string; angle: string; reason_code: string }>;
+  /** Present on QVAC sandbox demo events (`payload.qvac_demo_scenario`). */
+  qvac_demo_scenario?: string | null;
+  qvac_demo_action?: string | null;
+  qvac_scenario_label?: string | null;
 };
 
 export type EventDetail = {
@@ -375,6 +393,20 @@ export type AngleSummary = {
   evidence_sufficiency: "full" | "qualified" | "insufficient";
   sources_state: "present" | "no sources";
   metadata: Record<string, unknown>;
+};
+
+/** Mirrors optional `qvac_sandbox_baseline` on GET /subjects/:id/baselines for the QVAC sandbox subject. */
+export type QvacSandboxBaselineFromApi = {
+  baseline_id: string;
+  enforcement_mode: string;
+  subject_external_key: string;
+  environment: string;
+  angles: Record<string, { requires?: Record<string, unknown>; required_tags?: string[] }>;
+};
+
+export type BaselinesListResponse = {
+  baselines: AngleSummary[];
+  qvac_sandbox_baseline?: QvacSandboxBaselineFromApi;
 };
 
 export type AngleDetail = {

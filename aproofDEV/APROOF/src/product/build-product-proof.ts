@@ -21,6 +21,13 @@ import {
 import { computeProofDigest, toHashableProofPayload } from "./proof-digest.js";
 import { selectFailureLocatorFromProof } from "./failure-locator.js";
 import { deriveAllAngleBaselines } from "../baselines/baseline-registry.js";
+import {
+  deriveQvacSandboxAngleBaselines,
+  evaluateQvacSandboxBaseline,
+  isQvacSandboxDemoPayload,
+  qvacSandboxAngleFailSummary,
+  qvacSandboxAnglePassSummary,
+} from "../qvac/qvac-sandbox-baseline.js";
 import { SOLANA_SANDBOX_ROUTE } from "../anchor/sandbox-anchor-constants.js";
 import { REASON_CODE } from "../protocol/proof-vocabulary.js";
 import { resolveAngleOutcomeSemantics, deriveProofSufficiency } from "./proof-semantic-law.js";
@@ -196,6 +203,28 @@ function readPayloadString(payload: unknown, key: string): string | null {
   if (payload === null || typeof payload !== "object") return null;
   const v = (payload as Record<string, unknown>)[key];
   return typeof v === "string" && v.trim() ? v : null;
+}
+
+function readPayloadNumber(payload: unknown, key: string): number | null {
+  if (payload === null || typeof payload !== "object") return null;
+  const v = (payload as Record<string, unknown>)[key];
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v))) return Number(v);
+  return null;
+}
+
+function readQvacDemoAction(payload: Record<string, unknown>): "clean_proof" | "failure_proof" | "runtime_upgrade" | undefined {
+  const v = readPayloadString(payload, "qvac_demo_action");
+  if (v === "clean_proof" || v === "failure_proof" || v === "runtime_upgrade") return v;
+  return undefined;
+}
+
+function readQvacExpectedLineageBehavior(
+  payload: Record<string, unknown>,
+): "new_lineage_initial_version" | "preserve_lineage_increment_version" | undefined {
+  const v = readPayloadString(payload, "qvac_expected_lineage_behavior");
+  if (v === "new_lineage_initial_version" || v === "preserve_lineage_increment_version") return v;
+  return undefined;
 }
 
 function applyBaseline(
@@ -755,13 +784,16 @@ export function buildProductProof(input: BuildProductProofInput): ProductProof {
     retrievalAngle,
     crossSystemAngle
   );
-  const baselineMap = deriveAllAngleBaselines({
-    subjectType: mapRailToSubjectType(pipeline.subject_rail),
-    canonicalEvent: {
-      payload: (body.payload ?? {}) as Record<string, unknown>,
-      trace_id: body.trace_id,
-    },
-  });
+  const payloadFlat = (body.payload ?? {}) as Record<string, unknown>;
+  const baselineMap = isQvacSandboxDemoPayload(body.payload)
+    ? deriveQvacSandboxAngleBaselines(payloadFlat)
+    : deriveAllAngleBaselines({
+        subjectType: mapRailToSubjectType(pipeline.subject_rail),
+        canonicalEvent: {
+          payload: payloadFlat,
+          trace_id: body.trace_id,
+        },
+      });
   const unitByAngle = new Map(pipeline.proof_units.map((u) => [u.angle, u]));
   const baselinedAngles = rawAngles.map((a) => {
     const unit = unitByAngle.get(a.angle);
@@ -788,7 +820,42 @@ export function buildProductProof(input: BuildProductProofInput): ProductProof {
     }
     return out;
   });
-  const semanticAngles = baselinedAngles.map(resolveAngleOutcomeSemantics);
+  const qvEval = isQvacSandboxDemoPayload(body.payload) ? evaluateQvacSandboxBaseline(payloadFlat) : null;
+  const qvacAlignedAngles = qvEval
+    ? baselinedAngles.map((a) => {
+        const ar = qvEval.angle_results[a.angle]!;
+        const meta: Record<string, unknown> = {
+          ...(a.metadata ?? {}),
+          qvac_hardwired_baseline: true,
+          baseline_id: qvEval.baseline_id,
+          baseline_mode: "hardwired_demo",
+          baseline_source: "qvac_hardwired",
+          baseline_type: "required",
+          enforcement_mode: qvEval.enforcement_mode,
+        };
+        if (a.status === "pass") {
+          return {
+            ...a,
+            reason_code: "OK",
+            summary: qvacSandboxAnglePassSummary(a.angle, ar),
+            compared_fields: [...Object.keys(ar.expected)].sort(),
+            changed_fields: [...ar.missing_or_invalid_fields].sort(),
+            metadata: meta,
+          };
+        }
+        if (a.status === "fail") {
+          return {
+            ...a,
+            summary: qvacSandboxAngleFailSummary(a.angle, ar),
+            compared_fields: [...Object.keys(ar.expected)].sort(),
+            changed_fields: [...ar.missing_or_invalid_fields].sort(),
+            metadata: meta,
+          };
+        }
+        return { ...a, metadata: meta };
+      })
+    : baselinedAngles;
+  const semanticAngles = qvacAlignedAngles.map(resolveAngleOutcomeSemantics);
   const finalizedAngles = finalizeProofAnglesOrThrow(semanticAngles);
   const proof_status = deriveProofStatus({
     proofability_status: "proofable",
@@ -798,7 +865,12 @@ export function buildProductProof(input: BuildProductProofInput): ProductProof {
   });
   const flags_count = deriveFlagsCount(flags);
   const highest_severity = deriveHighestSeverity(flags);
-  const proof_summary = buildProofSummary(proof_status);
+  const qvacScenarioSummary =
+    isQvacSandboxDemoPayload(body.payload) ? readPayloadString(body.payload, "qvac_scenario_summary") : null;
+  const proof_summary =
+    qvacScenarioSummary && qvacScenarioSummary.trim() !== ""
+      ? qvacScenarioSummary
+      : buildProofSummary(proof_status);
   const failureLocator = selectFailureLocatorFromProof({
     angles: finalizedAngles,
     proof_status,
@@ -808,6 +880,16 @@ export function buildProductProof(input: BuildProductProofInput): ProductProof {
 
   const receivedIso = receivedAt.toISOString();
   const subject_type = mapRailToSubjectType(pipeline.subject_rail);
+
+  const qvac_demo_action = isQvacSandboxDemoPayload(body.payload) ? readQvacDemoAction(payloadFlat) : undefined;
+  const qvac_scenario_label =
+    isQvacSandboxDemoPayload(body.payload) ? readPayloadString(body.payload, "qvac_scenario_label") ?? undefined : undefined;
+  const qvac_expected_lineage_behavior = isQvacSandboxDemoPayload(body.payload)
+    ? readQvacExpectedLineageBehavior(payloadFlat)
+    : undefined;
+  const qvac_previous_event_version = isQvacSandboxDemoPayload(body.payload)
+    ? readPayloadNumber(body.payload, "qvac_previous_event_version") ?? undefined
+    : undefined;
 
   const draft: ProductProof = {
     proof_id,
@@ -859,6 +941,12 @@ export function buildProductProof(input: BuildProductProofInput): ProductProof {
     canonical_hash: eventIdentity.canonical_hash,
     artifact_hash: eventIdentity.artifact_hash,
     occurrence_hash: eventIdentity.occurrence_hash,
+
+    ...(qvac_demo_action ? { qvac_demo_action } : {}),
+    ...(qvac_scenario_label ? { qvac_scenario_label } : {}),
+    ...(qvacScenarioSummary && qvacScenarioSummary.trim() !== "" ? { qvac_scenario_summary: qvacScenarioSummary } : {}),
+    ...(qvac_expected_lineage_behavior ? { qvac_expected_lineage_behavior } : {}),
+    ...(qvac_previous_event_version !== undefined ? { qvac_previous_event_version } : {}),
   };
 
   const proof_sufficiency = deriveProofSufficiency(draft);

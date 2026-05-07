@@ -6,7 +6,10 @@
 **/node_modules/
 **/.vite/
 .local/
+.local/solana/
 APROOF/.local/
+*.secret.json
+id.json
 *.log
 *.tmp
 logs/

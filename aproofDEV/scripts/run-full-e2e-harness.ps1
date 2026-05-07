@@ -96,6 +96,9 @@ Write-Host "`n[harness] Repo: $repoRoot" -ForegroundColor Cyan
 # Deterministic local harness: avoid hot-path Solana Devnet RPC (.env may set ANCHOR_MODE=solana-devnet).
 # Real devnet anchoring is covered by `npm run anchor:devnet:*` and manual runs with ANCHOR_MODE=solana-devnet.
 $env:ANCHOR_MODE = "mock"
+$env:APROOF_QVAC_DEMO_MODE = "local"
+$env:APROOF_REQUIRE_DEVNET_FOR_DEMO = "0"
+$env:APROOF_DOTENV_NO_OVERRIDE = "1"
 $env:APROOF_API_KEY = "aproof_demo_insecure_change_me"
 Write-Host "[harness] ANCHOR_MODE=$($env:ANCHOR_MODE) (harness override for stable PGlite + live PS1)" -ForegroundColor DarkGray
 Write-Host "[harness] Phase 0: stop listeners on stack ports" -ForegroundColor Cyan

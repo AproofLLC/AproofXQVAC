@@ -1,6 +1,11 @@
-import "dotenv/config";
+import "./config/load-env.js";
+import { validateQvacDevnetStartupOrExit } from "./qvac/qvac-devnet-startup.js";
+import { printQvacAnchorBootDiagnostics } from "./qvac/qvac-anchor-boot-diagnostics.js";
 import { resolveListenPortFromEnv, formatListenPortLogSuffix } from "./config/runtime-env.js";
 import { buildServer } from "./http/server.js";
+
+const devnetStartupReadiness = await validateQvacDevnetStartupOrExit();
+await printQvacAnchorBootDiagnostics({ devnetStartupReadiness });
 
 const mode = process.env.APROOF_DB_MODE?.trim().toLowerCase();
 const { port, source: portSource } = resolveListenPortFromEnv();

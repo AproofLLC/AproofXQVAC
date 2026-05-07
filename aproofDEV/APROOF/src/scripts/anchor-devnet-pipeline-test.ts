@@ -1,4 +1,4 @@
-import "dotenv/config";
+import "../config/load-env.js";
 import { desc } from "drizzle-orm";
 import { Connection } from "@solana/web3.js";
 import { openPgliteMemory } from "../db/pglite.js";

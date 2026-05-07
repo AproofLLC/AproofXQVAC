@@ -8,6 +8,20 @@ import {
   getDemoBaselinePresentation,
   type DemoBaselineTier,
 } from "../../../util/demo-baseline-presentation";
+import type { QvacSandboxBaselineFromApi } from "../../../api/types";
+import {
+  QVAC_BASELINES_SECTION_TITLE,
+  QVAC_SANDBOX_BASELINE_ID,
+  QVAC_SANDBOX_BASELINE_MODE,
+  QVAC_SANDBOX_BASELINE_ANGLES_UI,
+  isQvacSandboxBaselinesSubject,
+} from "../../../constants/qvac-demo-ui";
+import {
+  QVAC_HARDWIRED_SANDBOX_ENVELOPE,
+  buildSyntheticQvacBaselineRows,
+  formatExpectedCell,
+  resolveQvacAngleSpec,
+} from "../../../constants/qvac-hardwired-baseline";
 import { useAngles } from "../../../hooks/useAngles";
 import { useBaselineDetail } from "../../../hooks/useBaselineDetail";
 import { useUpdateBaselines, type BaselineAnglePatch } from "../../../hooks/useUpdateBaselines";
@@ -24,17 +38,81 @@ function sourceSurfaceLabel(row: AngleSummary): string {
   return "Source available";
 }
 
+function QvacHardwiredAngleBody({ spec }: { spec: Record<string, unknown> }) {
+  const requires =
+    "requires" in spec && spec.requires && typeof spec.requires === "object" && !Array.isArray(spec.requires)
+      ? (spec.requires as Record<string, unknown>)
+      : null;
+  const tags =
+    "required_tags" in spec && Array.isArray(spec.required_tags) ? (spec.required_tags as unknown[]) : null;
+
+  return (
+    <div className="space-y-3 text-xs">
+      {tags && tags.length > 0 ? (
+        <div>
+          <div className="font-medium text-foreground text-[11px] mb-1">Required policy tags</div>
+          <ul className="list-disc pl-4 font-mono text-[11px] space-y-0.5 text-foreground">
+            {tags.map((t, i) => (
+              <li key={i}>{String(t)}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {requires && Object.keys(requires).length > 0 ? (
+        <div>
+          <div className="font-medium text-foreground text-[11px] mb-1">Required fields</div>
+          <div className="rounded-md border border-border overflow-hidden">
+            <table className="w-full text-[11px]">
+              <thead className="bg-muted/40">
+                <tr>
+                  <th className="text-left font-medium p-2 border-b border-border w-[40%]">Field</th>
+                  <th className="text-left font-medium p-2 border-b border-border">Expected value</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Object.entries(requires).map(([k, v]) => (
+                  <tr key={k} className="border-b border-border/80 last:border-b-0">
+                    <td className="p-2 font-mono text-muted-foreground align-top">{k}</td>
+                    <td className="p-2 font-mono text-foreground break-all">{formatExpectedCell(v)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function QvacHardwiredTechnicalPanel({ angleSpec }: { angleSpec: Record<string, unknown> }) {
+  return (
+    <div className="mt-3 pt-3 border-t border-border space-y-2 text-xs">
+      <div className="font-medium text-foreground">QVAC Hardwired Baseline Definition</div>
+      <QvacHardwiredAngleBody spec={angleSpec} />
+    </div>
+  );
+}
+
 function AngleTechnicalPanel({
   subjectId,
   angle,
   open,
+  qvacHardwired,
+  qvacAngleSpec,
 }: {
   subjectId: string;
   angle: string;
   open: boolean;
+  qvacHardwired: boolean;
+  /** Resolved A → B → C for QVAC hardwired display. */
+  qvacAngleSpec: Record<string, unknown>;
 }) {
-  const detailQ = useBaselineDetail(subjectId, angle, open);
+  const detailQ = useBaselineDetail(subjectId, angle, open && !qvacHardwired);
   if (!open) return null;
+  if (qvacHardwired) {
+    return <QvacHardwiredTechnicalPanel angleSpec={qvacAngleSpec} />;
+  }
   if (detailQ.isLoading) return <p className="text-xs text-muted-foreground py-2">Loading technical detail…</p>;
   if (detailQ.error || !detailQ.data) {
     return <p className="text-xs text-destructive py-2">Could not load detail for this angle.</p>;
@@ -204,6 +282,8 @@ function AngleCard({
   readOnly = false,
   demoRail = "",
   baselineTier = "default_active",
+  qvacHardwired = false,
+  qvacResolveEnvelope,
 }: {
   subjectId: string;
   row: AngleSummary;
@@ -213,15 +293,23 @@ function AngleCard({
   /** Subject type rail for demo copy (e.g. model, agent). */
   demoRail?: string;
   baselineTier?: DemoBaselineTier;
+  /** QVAC sandbox: show hardwired seven-angle contract instead of generic service-rail demo copy. */
+  qvacHardwired?: boolean;
+  /** API envelope or full display fallback; used only to resolve per-angle spec (A → B → C). */
+  qvacResolveEnvelope?: QvacSandboxBaselineFromApi;
 }) {
   const meta = ANGLE_LABELS[row.angle] ?? { title: row.angle, purpose: "" };
   const [openTech, setOpenTech] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
   const demoPresentation =
-    readOnly && demoRail.trim() !== ""
+    !qvacHardwired && readOnly && demoRail.trim() !== ""
       ? getDemoBaselinePresentation(demoRail, row.angle, row, baselineTier)
       : null;
   const truthTags = truthTagsForAngle(row.angle);
+  const qvacDisplaySpec = useMemo(() => {
+    if (!qvacHardwired || !qvacResolveEnvelope) return {} as Record<string, unknown>;
+    return resolveQvacAngleSpec(row.angle, qvacResolveEnvelope, row);
+  }, [qvacHardwired, qvacResolveEnvelope, row]);
 
   const patch = (partial: BaselineAnglePatch) => {
     mutation.mutate(
@@ -236,25 +324,47 @@ function AngleCard({
   return (
     <div
       className={`p-4 rounded-xl border space-y-3 ${
-        baselineTier === "optional"
+        !qvacHardwired && baselineTier === "optional"
           ? "border-dashed border-border/90 bg-muted/15 opacity-[0.97]"
           : "border-border bg-card ring-1 ring-primary/15 shadow-sm"
       }`}
     >
       <div>
         <div className="font-medium text-foreground">{meta.title}</div>
-        {demoPresentation ? null : <p className="text-sm text-muted-foreground mt-1">{meta.purpose}</p>}
+        <p className="text-xs text-muted-foreground mt-0.5 font-mono">{row.angle}</p>
+        {demoPresentation || qvacHardwired ? null : <p className="text-sm text-muted-foreground mt-1">{meta.purpose}</p>}
       </div>
       <div className="flex flex-wrap gap-1.5 items-center">
-        <span className="rounded-full px-2 py-0.5 border border-dashed border-border/80 bg-muted/25 text-[10px] text-muted-foreground">
-          {baselineTier === "default_active" ? "Default active (this rail)" : "Optional for this rail"}
-        </span>
+        {qvacHardwired ? null : (
+          <span className="rounded-full px-2 py-0.5 border border-dashed border-border/80 bg-muted/25 text-[10px] text-muted-foreground">
+            {baselineTier === "default_active" ? "Default active (this rail)" : "Optional for this rail"}
+          </span>
+        )}
         {truthTags.map((tag) => (
           <span key={tag} className={`rounded-full px-2 py-0.5 border text-[10px] font-medium ${truthTagBadgeClass(tag)}`}>
             {tag}
           </span>
         ))}
       </div>
+      {qvacHardwired && Object.keys(qvacDisplaySpec).length > 0 ? (
+        <div className="rounded-md border border-border/80 bg-muted/20 p-3 space-y-3 text-xs">
+          <div className="flex flex-wrap gap-1.5 items-center">
+            <span className="rounded-full px-2 py-0.5 border border-emerald-500/40 bg-emerald-500/10 text-[10px] font-medium">
+              Active
+            </span>
+            <span className="rounded-full px-2 py-0.5 border border-amber-500/40 bg-amber-500/10 text-[10px] font-medium">
+              Required
+            </span>
+            <span className="rounded-full px-2 py-0.5 border border-border bg-background/80 text-[10px] font-mono text-foreground/90">
+              baseline_id: {QVAC_SANDBOX_BASELINE_ID}
+            </span>
+            <span className="rounded-full px-2 py-0.5 border border-primary/25 bg-primary/10 text-[10px] font-mono text-foreground/90">
+              mode: {QVAC_SANDBOX_BASELINE_MODE}
+            </span>
+          </div>
+          <QvacHardwiredAngleBody spec={qvacDisplaySpec} />
+        </div>
+      ) : null}
       {demoPresentation ? (
         <div className="rounded-md border border-border/80 bg-muted/20 p-3 space-y-2 text-xs">
           <p className="text-[11px] font-medium text-foreground/95 leading-snug">{demoPresentation.governsWhat}</p>
@@ -292,7 +402,7 @@ function AngleCard({
           ) : null}
         </div>
       ) : null}
-      {!demoPresentation ? (
+      {!demoPresentation && !qvacHardwired ? (
         <>
           <div className="flex flex-wrap gap-2 items-center text-xs">
             <span
@@ -316,7 +426,7 @@ function AngleCard({
         </>
       ) : null}
 
-      {!readOnly && row.enabled && angleNeedsEvidenceWarning(row.angle) && (
+      {!readOnly && row.enabled && angleNeedsEvidenceWarning(row.angle) && !qvacHardwired && (
         <p className="text-xs text-amber-800 dark:text-amber-200/90 bg-amber-500/10 border border-amber-500/25 rounded-md px-2 py-1.5">
           This angle requires supporting subject data in events. If marked <strong>required</strong> and the data is
           missing, proofs will fail.
@@ -372,7 +482,13 @@ function AngleCard({
         >
           {openTech ? "Hide" : "Show"} technical details
         </button>
-        <AngleTechnicalPanel subjectId={subjectId} angle={row.angle} open={openTech} />
+        <AngleTechnicalPanel
+          subjectId={subjectId}
+          angle={row.angle}
+          open={openTech}
+          qvacHardwired={qvacHardwired}
+          qvacAngleSpec={qvacDisplaySpec}
+        />
       </div>
     </div>
   );
@@ -381,10 +497,13 @@ function AngleCard({
 export function ProofsAngles({
   subjectId,
   subjectType,
+  subjectExternalKey = null,
   readOnlyDemo = false,
 }: {
   subjectId: string;
   subjectType: string;
+  /** When this resolves to the QVAC sandbox subject, the Baselines tab shows the hardwired QVAC baseline (not generic service-rail copy). */
+  subjectExternalKey?: string | null;
   /** Demo mode: baselines are view-only; editing is for production workspaces. */
   readOnlyDemo?: boolean;
 }) {
@@ -400,8 +519,25 @@ export function ProofsAngles({
     }, 450);
   };
 
+  const listPack = listQ.data;
+  const qvacBaselinesUi = isQvacSandboxBaselinesSubject(subjectExternalKey, subjectId);
+
+  const rows = useMemo(() => {
+    let r = listPack?.baselines ?? [];
+    if (qvacBaselinesUi && r.length === 0) {
+      r = buildSyntheticQvacBaselineRows(listPack?.qvac_sandbox_baseline);
+    }
+    return r;
+  }, [listPack, qvacBaselinesUi]);
+
+  const qvacResolveEnvelope = useMemo((): QvacSandboxBaselineFromApi | undefined => {
+    if (!qvacBaselinesUi) return undefined;
+    return (
+      listPack?.qvac_sandbox_baseline ?? QVAC_HARDWIRED_SANDBOX_ENVELOPE
+    );
+  }, [listPack, qvacBaselinesUi]);
+
   const summary = useMemo(() => {
-    const rows = listQ.data ?? [];
     const required = rows.filter((r) => r.required);
     const optionalOn = rows.filter((r) => r.enabled && !r.required);
     const autoEnabled = rows.filter((r) => r.enabled && r.default_origin === "auto");
@@ -410,14 +546,13 @@ export function ProofsAngles({
       requiredCount: required.length,
       optionalEnabledCount: optionalOn.length,
     };
-  }, [listQ.data]);
+  }, [rows]);
 
   if (listQ.isLoading) return <LoadingState message="Loading baselines…" />;
   if (listQ.error) {
     return <QuerySectionError error={listQ.error as Error} title="Baselines unavailable" />;
   }
 
-  const rows = listQ.data ?? [];
   if (rows.length === 0) {
     return (
       <div className="text-sm text-muted-foreground p-4 border border-border rounded-xl">
@@ -431,7 +566,6 @@ export function ProofsAngles({
   const activeAngles = byRail[rail] ?? byRail.system ?? [];
   const activeSet = new Set(activeAngles);
   const rowByAngle = new Map(rows.map((r) => [r.angle, r] as const));
-
   const activeDefaultRows = activeAngles
     .map((angle) => rowByAngle.get(angle))
     .filter((row): row is (typeof rows)[number] => Boolean(row));
@@ -440,13 +574,20 @@ export function ProofsAngles({
     .filter((r) => !activeSet.has(r.angle))
     .sort((a, b) => a.angle.localeCompare(b.angle));
 
-  const missingSsotActiveAngles = activeAngles.filter((a) => !rowByAngle.has(a));
+  const missingSsotActiveAngles = qvacBaselinesUi ? [] : activeAngles.filter((a) => !rowByAngle.has(a));
+
+  const qvacOrderedRows: typeof rows = qvacBaselinesUi
+    ? QVAC_SANDBOX_BASELINE_ANGLES_UI.map((a) => rowByAngle.get(a.id)).filter(
+        (row): row is (typeof rows)[number] => Boolean(row),
+      )
+    : [];
 
   const renderGroup = (
     title: string,
     subtitle: string,
     groupRows: typeof rows,
     tier: DemoBaselineTier,
+    qvacHardwired: boolean,
   ) => (
     <div className="space-y-3">
       <div className="rounded-lg border border-border/80 bg-muted/15 px-4 py-3">
@@ -462,8 +603,10 @@ export function ProofsAngles({
             mutation={mutation}
             onSaved={scheduleSavedToast}
             readOnly={readOnlyDemo}
-            demoRail={readOnlyDemo ? rail : ""}
+            demoRail={readOnlyDemo && !qvacHardwired ? rail : ""}
             baselineTier={tier}
+            qvacHardwired={qvacHardwired}
+            qvacResolveEnvelope={qvacHardwired ? qvacResolveEnvelope : undefined}
           />
         ))}
       </div>
@@ -475,10 +618,17 @@ export function ProofsAngles({
       <div>
         <h2 className="text-lg font-semibold tracking-tight">Baselines</h2>
         <p className="text-sm text-muted-foreground mt-1">
-          {readOnlyDemo
-            ? "Seven integrity angles are always provisioned. Defaults reflect how this subject type is governed; the rest stay available to turn on when you need them."
-            : "Define which angles are evaluated for this subject and what they must match."}
+          {qvacBaselinesUi
+            ? "This QVAC sandbox subject uses one hardwired seven-angle baseline for local-first demonstration. Proof outcomes still flow through the normal AProof pipeline."
+            : readOnlyDemo
+              ? "Seven integrity angles are always provisioned. Defaults reflect how this subject type is governed; the rest stay available to turn on when you need them."
+              : "Define which angles are evaluated for this subject and what they must match."}
         </p>
+        {qvacBaselinesUi ? (
+          <p className="text-sm text-foreground mt-2 font-medium" role="status">
+            Current baseline summary: QVAC hardwired sandbox baseline active
+          </p>
+        ) : null}
         {!readOnlyDemo ? (
           <p className="text-xs text-muted-foreground mt-2">
             All angles are available. Objective defaults are enabled automatically for this subject type.
@@ -486,24 +636,26 @@ export function ProofsAngles({
         ) : null}
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
-        <div className="rounded-lg border border-border bg-card p-3">
-          <div className="text-xs text-muted-foreground">Subject type</div>
-          <div className="font-medium mt-1">{userFacingSubjectType(subjectType)}</div>
+      {!qvacBaselinesUi ? (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
+          <div className="rounded-lg border border-border bg-card p-3">
+            <div className="text-xs text-muted-foreground">Subject type</div>
+            <div className="font-medium mt-1">{userFacingSubjectType(subjectType)}</div>
+          </div>
+          <div className="rounded-lg border border-border bg-card p-3">
+            <div className="text-xs text-muted-foreground">Auto-enabled (on)</div>
+            <div className="font-medium mt-1">{summary.autoEnabledCount}</div>
+          </div>
+          <div className="rounded-lg border border-border bg-card p-3">
+            <div className="text-xs text-muted-foreground">Required</div>
+            <div className="font-medium mt-1">{summary.requiredCount}</div>
+          </div>
+          <div className="rounded-lg border border-border bg-card p-3">
+            <div className="text-xs text-muted-foreground">Optional enabled</div>
+            <div className="font-medium mt-1">{summary.optionalEnabledCount}</div>
+          </div>
         </div>
-        <div className="rounded-lg border border-border bg-card p-3">
-          <div className="text-xs text-muted-foreground">Auto-enabled (on)</div>
-          <div className="font-medium mt-1">{summary.autoEnabledCount}</div>
-        </div>
-        <div className="rounded-lg border border-border bg-card p-3">
-          <div className="text-xs text-muted-foreground">Required</div>
-          <div className="font-medium mt-1">{summary.requiredCount}</div>
-        </div>
-        <div className="rounded-lg border border-border bg-card p-3">
-          <div className="text-xs text-muted-foreground">Optional enabled</div>
-          <div className="font-medium mt-1">{summary.optionalEnabledCount}</div>
-        </div>
-      </div>
+      ) : null}
 
       {mutation.isPending && (
         <p className="text-xs text-muted-foreground" role="status">
@@ -526,17 +678,31 @@ export function ProofsAngles({
       ) : null}
 
       <div className="space-y-8">
-        {renderGroup(
-          "Active by default",
-          "These baselines are auto-enabled from canonical rail defaults (SSOT) and represent the subject’s default proof posture.",
-          activeDefaultRows,
-          "default_active",
-        )}
-        {renderGroup(
-          "Optional / available",
-          "These baselines are provisioned and editable for this subject, but not in the rail’s default active set.",
-          optionalRows,
-          "optional",
+        {qvacBaselinesUi ? (
+          renderGroup(
+            QVAC_BASELINES_SECTION_TITLE,
+            "All seven angles are active and required for this demo subject. Field requirements below mirror the QVAC hardwired baseline from the API (`qvac_sandbox_baseline`).",
+            qvacOrderedRows,
+            "default_active",
+            true,
+          )
+        ) : (
+          <>
+            {renderGroup(
+              "Active by default",
+              "These baselines are auto-enabled from canonical rail defaults (SSOT) and represent the subject’s default proof posture.",
+              activeDefaultRows,
+              "default_active",
+              false,
+            )}
+            {renderGroup(
+              "Optional / available",
+              "These baselines are provisioned and editable for this subject, but not in the rail’s default active set.",
+              optionalRows,
+              "optional",
+              false,
+            )}
+          </>
         )}
       </div>
     </div>

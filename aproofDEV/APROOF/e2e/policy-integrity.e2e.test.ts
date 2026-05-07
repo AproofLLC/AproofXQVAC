@@ -3,7 +3,7 @@
  * Default: in-memory PGlite (no env). Optional: E2E_DATABASE_URL for real Postgres.
  */
 import { createHash, randomUUID } from "node:crypto";
-import "dotenv/config";
+import "../src/config/load-env.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import { createDb, type Db } from "../src/db/client.js";

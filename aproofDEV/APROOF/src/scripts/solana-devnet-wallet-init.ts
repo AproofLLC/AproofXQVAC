@@ -1,4 +1,4 @@
-import "dotenv/config";
+import "../config/load-env.js";
 import { loadOrCreateAnchorKeypair, resolveAnchorMode, resolveSolanaDevnetConfig } from "../anchor/solana-devnet-anchor.js";
 
 async function main() {

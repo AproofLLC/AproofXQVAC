@@ -137,7 +137,7 @@ export function ProofsFailures({
   );
 }
 
-function FailureDetailBody({ d }: { d: FailureDetail }) {
+export function FailureDetailBody({ d }: { d: FailureDetail }) {
   const fo = asRecord(d.failure_overview);
   const chain = asRecord((d as Record<string, unknown>).full_trace_chain);
   const rc = typeof fo.reason_code === "string" ? fo.reason_code : "";

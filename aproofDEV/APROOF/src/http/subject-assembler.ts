@@ -3,6 +3,10 @@
  */
 import type { SubjectCoreBlock } from "./subject-contract.js";
 import { subjectTypeFromRail } from "./subject-contract.js";
+import {
+  QVAC_SANDBOX_DISPLAY_NAME,
+  QVAC_SANDBOX_SUBJECT_EXTERNAL_KEY,
+} from "../qvac/qvac-sandbox-constants.js";
 
 export type SubjectRowShape = {
   id: string;
@@ -28,6 +32,8 @@ export function buildSubjectCoreBlock(
     organization_id: row.organizationId,
     environment_id: row.environmentId,
     environment: environmentDisplayName,
+    display_name:
+      row.externalKey === QVAC_SANDBOX_SUBJECT_EXTERNAL_KEY ? QVAC_SANDBOX_DISPLAY_NAME : null,
     external_key: row.externalKey ?? null,
     created_at: row.createdAt.toISOString(),
     latest_event_timestamp: timestamps.latest_event_timestamp,

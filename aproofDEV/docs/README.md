@@ -1,23 +1,22 @@
-# Documentation
+# Documentation — AProof × QVAC Demo
 
-## Sandbox
+This monorepo is the **QVAC-only deterministic verification demo**. Start here:
 
-The sandbox is a **real** testnet workspace: sign-up, session cookie, and the same API surface as production. Optional **demo scenarios** run through normal subject creation and event ingest so proofs, failures, and lineages match production behavior—only the environment mode and data scope differ.
+| Doc | Contents |
+|-----|----------|
+| **[QVAC-DEMO.md](./QVAC-DEMO.md)** | QVAC sandbox identity, three controls, determinism |
+| **[QVAC-HARNESS.md](./QVAC-HARNESS.md)** | Verification scripts, tests, unified dev stack |
+| **[QVAC-ANCHORING.md](./QVAC-ANCHORING.md)** | Optional Solana Devnet vs proof validity |
 
-Scenario IDs are shared between backend (`APROOF/src/http/sandbox-scenario-runner.ts`) and frontend (`frontend/src/constants/sandbox-scenarios.ts`).
+Root **`README.md`** — full quick start, environment table, and positioning.
 
-- **[SANDBOX-EXPLORER-NOTES.md](./SANDBOX-EXPLORER-NOTES.md)** — printable checklist / session log for Demo Mode in the product (tabs, demo controls, what each action hits on the API).
+## Legacy / supplementary
 
-## Proof system (high level)
+- **[QVAC-SANDBOX-DEMO.md](./QVAC-SANDBOX-DEMO.md)** — detailed QVAC sandbox notes (superseded in structure by **QVAC-DEMO.md**; kept for deep links).  
+- **[SANDBOX-EXPLORER-NOTES.md](./SANDBOX-EXPLORER-NOTES.md)** — legacy printable checklist; generic “sandbox explorer” wording; QVAC demo is the supported product path.  
 
-- Events are ingested via **`POST /events`** (API key or session-backed flows).
-- The pipeline evaluates **seven integrity angles** (policy, identity, operational, model, retrieval, deterministic, cross-system) where applicable.
-- Reads (subjects, overview, proofs, events, failures, lineages, baselines) are the **only** product read surface; the UI consumes those routes.
+## Other
 
-## Reports
-
-- `reports/INTEGRATION-REPORT.md` — frontend ↔ API integration notes and checklist.
-
-## Deployment
-
-- `DEPLOYMENT.md` — production topology, Docker example, health checks, env vars (separate from local `dev:stack`).
+- **Proof system** — seven angles, reads via API: see **`APROOF/docs/`** for protocol-heavy reference (unchanged engine semantics).  
+- **Deployment** — **`DEPLOYMENT.md`** (production topology; not the local QVAC demo flow).  
+- **Reports** — **`reports/INTEGRATION-REPORT.md`**.  

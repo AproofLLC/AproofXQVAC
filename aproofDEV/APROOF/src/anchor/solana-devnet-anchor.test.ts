@@ -1,6 +1,7 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
+import { randomUUID } from "node:crypto";
 import { Keypair } from "@solana/web3.js";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -10,6 +11,7 @@ import {
   loadOrCreateAnchorKeypair,
   resolveAnchorMode,
   resolveSolanaDevnetConfig,
+  SolanaAnchorRpcError,
 } from "./solana-devnet-anchor.js";
 
 describe("solana devnet anchor config", () => {
@@ -23,14 +25,26 @@ describe("solana devnet anchor config", () => {
     expect(resolveAnchorMode({ ANCHOR_MODE: "disabled" })).toBe("disabled");
   });
 
-  it("requires keypair path for solana-devnet mode", () => {
+  it("requires an existing keypair file when SOLANA_AUTOCREATE_DEVNET_WALLET is false", () => {
+    const missing = path.join(os.tmpdir(), `aproof-missing-kp-${randomUUID()}.json`);
     expect(() =>
       resolveSolanaDevnetConfig({
         ANCHOR_MODE: "solana-devnet",
         SOLANA_RPC_URL: "https://api.devnet.solana.com",
         SOLANA_CLUSTER: "devnet",
+        SOLANA_KEYPAIR_PATH: missing,
       }),
-    ).toThrow(/SOLANA_CONFIG_INVALID/);
+    ).toThrow(/file does not exist/);
+  });
+
+  it("requires explicit SOLANA_CLUSTER=devnet", () => {
+    expect(() =>
+      resolveSolanaDevnetConfig({
+        ANCHOR_MODE: "solana-devnet",
+        SOLANA_RPC_URL: "https://api.devnet.solana.com",
+        SOLANA_KEYPAIR_PATH: "x",
+      } as NodeJS.ProcessEnv),
+    ).toThrow(/SOLANA_CLUSTER must be explicitly set/);
   });
 
   it("autocreate false + missing keypair fails clearly", () => {
@@ -56,6 +70,8 @@ describe("solana devnet anchor config", () => {
       });
       const kp = await loadOrCreateAnchorKeypair(cfg);
       expect(kp.publicKey.toBase58().length).toBeGreaterThan(20);
+      const kp2 = await loadOrCreateAnchorKeypair(cfg);
+      expect(kp2.publicKey.toBase58()).toBe(kp.publicKey.toBase58());
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -75,6 +91,8 @@ describe("solana devnet anchor config", () => {
       autoCreateDevnetWallet: false,
       autoAirdropDevnet: false,
       minBalanceLamports: 10000000,
+      operationalTargetLamports: 10000000,
+      airdropMaxRounds: 3,
     };
     await expect(
       ensureDevnetBalanceLamports(
@@ -82,7 +100,7 @@ describe("solana devnet anchor config", () => {
         kp,
         config,
       ),
-    ).rejects.toThrow(/SOLANA_AUTO_AIRDROP_DEVNET=false/);
+    ).rejects.toBeInstanceOf(SolanaAnchorRpcError);
     expect(requestAirdrop).not.toHaveBeenCalled();
   });
 
@@ -100,6 +118,8 @@ describe("solana devnet anchor config", () => {
       autoCreateDevnetWallet: false,
       autoAirdropDevnet: true,
       minBalanceLamports: 10000000,
+      operationalTargetLamports: 10000000,
+      airdropMaxRounds: 3,
     };
     await ensureDevnetBalanceLamports(
       { getBalance, requestAirdrop, confirmTransaction } as any,
@@ -121,32 +141,46 @@ describe("solana devnet anchor config", () => {
   });
 
   it("auto-airdrop true fails clearly when airdrop cannot be confirmed", async () => {
-    const kp = Keypair.generate();
-    const getBalance = vi.fn().mockResolvedValue(1000);
-    const requestAirdrop = vi.fn().mockRejectedValue(new Error("rpc down"));
-    const confirmTransaction = vi.fn();
-    const config = {
-      rpcUrl: "https://api.devnet.solana.com",
-      cluster: "devnet",
-      keypairPath: "x",
-      keypairPathAbsolute: "x",
-      explorerBaseUrl: "https://explorer.solana.com",
-      autoCreateDevnetWallet: false,
-      autoAirdropDevnet: true,
-      minBalanceLamports: 10000000,
-    };
-    await expect(
-      ensureDevnetBalanceLamports(
-        { getBalance, requestAirdrop, confirmTransaction } as any,
-        kp,
-        config,
-      ),
-    ).rejects.toThrow(/devnet airdrop request\/confirmation failed/);
+    const prevDemo = process.env.APROOF_QVAC_DEMO_MODE;
+    const prevFast = process.env.APROOF_SOLANA_DEMO_FAST_RETRY;
+    delete process.env.APROOF_QVAC_DEMO_MODE;
+    delete process.env.APROOF_SOLANA_DEMO_FAST_RETRY;
+    try {
+      const kp = Keypair.generate();
+      const getBalance = vi.fn().mockResolvedValue(1000);
+      const requestAirdrop = vi.fn().mockRejectedValue(new Error("fetch failed"));
+      const confirmTransaction = vi.fn();
+      const config = {
+        rpcUrl: "https://api.devnet.solana.com",
+        cluster: "devnet",
+        keypairPath: "x",
+        keypairPathAbsolute: "x",
+        explorerBaseUrl: "https://explorer.solana.com",
+        autoCreateDevnetWallet: false,
+        autoAirdropDevnet: true,
+        minBalanceLamports: 10000000,
+        operationalTargetLamports: 10000000,
+        airdropMaxRounds: 3,
+      };
+      await expect(
+        ensureDevnetBalanceLamports(
+          { getBalance, requestAirdrop, confirmTransaction } as any,
+          kp,
+          config,
+        ),
+      ).rejects.toMatchObject({ failureStep: "wallet_funding" });
+      expect(requestAirdrop).toHaveBeenCalledTimes(9);
+    } finally {
+      if (prevDemo === undefined) delete process.env.APROOF_QVAC_DEMO_MODE;
+      else process.env.APROOF_QVAC_DEMO_MODE = prevDemo;
+      if (prevFast === undefined) delete process.env.APROOF_SOLANA_DEMO_FAST_RETRY;
+      else process.env.APROOF_SOLANA_DEMO_FAST_RETRY = prevFast;
+    }
   });
 
   it("auto-airdrop true fails when balance still below minimum after airdrop", async () => {
     const kp = Keypair.generate();
-    const getBalance = vi.fn().mockResolvedValueOnce(1000).mockResolvedValueOnce(5000);
+    const getBalance = vi.fn().mockResolvedValueOnce(1000).mockResolvedValue(5000);
     const requestAirdrop = vi.fn().mockResolvedValue("sig");
     const confirmTransaction = vi.fn().mockResolvedValue(undefined);
     const config = {
@@ -158,6 +192,8 @@ describe("solana devnet anchor config", () => {
       autoCreateDevnetWallet: false,
       autoAirdropDevnet: true,
       minBalanceLamports: 10000000,
+      operationalTargetLamports: 10000000,
+      airdropMaxRounds: 3,
     };
     await expect(
       ensureDevnetBalanceLamports(
@@ -165,7 +201,113 @@ describe("solana devnet anchor config", () => {
         kp,
         config,
       ),
-    ).rejects.toThrow(/balance remains/);
+    ).rejects.toMatchObject({ failureStep: "wallet_funding" });
+  });
+
+  it("retries airdrop until an attempt succeeds", async () => {
+    const kp = Keypair.generate();
+    const getBalance = vi.fn().mockResolvedValueOnce(1000).mockResolvedValueOnce(2000000000);
+    const requestAirdrop = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("busy"))
+      .mockRejectedValueOnce(new Error("busy"))
+      .mockResolvedValueOnce("sig-ok");
+    const confirmTransaction = vi.fn().mockResolvedValue(undefined);
+    const config = {
+      rpcUrl: "https://api.devnet.solana.com",
+      cluster: "devnet",
+      keypairPath: "x",
+      keypairPathAbsolute: "x",
+      explorerBaseUrl: "https://explorer.solana.com",
+      autoCreateDevnetWallet: false,
+      autoAirdropDevnet: true,
+      minBalanceLamports: 10000000,
+      operationalTargetLamports: 10000000,
+      airdropMaxRounds: 5,
+    };
+    await ensureDevnetBalanceLamports(
+      { getBalance, requestAirdrop, confirmTransaction } as any,
+      kp,
+      config,
+    );
+    expect(requestAirdrop).toHaveBeenCalledTimes(3);
+    expect(confirmTransaction).toHaveBeenCalledWith("sig-ok", "confirmed");
+  });
+
+  it("auto-airdrop surfaces RPC rate limiting (429) without generic funding noise", async () => {
+    const kp = Keypair.generate();
+    const getBalance = vi.fn().mockResolvedValue(1000);
+    const requestAirdrop = vi.fn().mockRejectedValue(new Error("429 Too Many Requests"));
+    const confirmTransaction = vi.fn();
+    const config = {
+      rpcUrl: "https://api.devnet.solana.com",
+      cluster: "devnet",
+      keypairPath: "x",
+      keypairPathAbsolute: "x",
+      explorerBaseUrl: "https://explorer.solana.com",
+      autoCreateDevnetWallet: false,
+      autoAirdropDevnet: true,
+      minBalanceLamports: 10000000,
+      operationalTargetLamports: 10000000,
+      airdropMaxRounds: 3,
+    };
+    await expect(
+      ensureDevnetBalanceLamports(
+        { getBalance, requestAirdrop, confirmTransaction } as any,
+        kp,
+        config,
+      ),
+    ).rejects.toMatchObject({
+      name: "SolanaAnchorRpcError",
+      failureStep: "wallet_funding",
+    });
+  });
+
+  it("uses SOLANA_RPC_URL when set", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "aproof-sol-rpc-"));
+    try {
+      const kpPath = path.join(dir, "anchor-devnet.json");
+      const kp = Keypair.generate();
+      await writeFile(kpPath, JSON.stringify(Array.from(kp.secretKey)), "utf8");
+      const cfg = resolveSolanaDevnetConfig({
+        ANCHOR_MODE: "solana-devnet",
+        SOLANA_RPC_URL: "https://custom-devnet-rpc.example/rpc",
+        SOLANA_CLUSTER: "devnet",
+        SOLANA_KEYPAIR_PATH: kpPath,
+      });
+      expect(cfg.rpcUrl).toBe("https://custom-devnet-rpc.example/rpc");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("requires explicit SOLANA_RPC_URL when blank or whitespace", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "aproof-sol-rpc-def-"));
+    try {
+      const kpPath = path.join(dir, "anchor-devnet.json");
+      const kp = Keypair.generate();
+      await writeFile(kpPath, JSON.stringify(Array.from(kp.secretKey)), "utf8");
+      expect(() =>
+        resolveSolanaDevnetConfig({
+          ANCHOR_MODE: "solana-devnet",
+          SOLANA_RPC_URL: "   ",
+          SOLANA_CLUSTER: "devnet",
+          SOLANA_KEYPAIR_PATH: kpPath,
+        }),
+      ).toThrow(/SOLANA_RPC_URL is required/);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("requires SOLANA_RPC_URL when unset", () => {
+    expect(() =>
+      resolveSolanaDevnetConfig({
+        ANCHOR_MODE: "solana-devnet",
+        SOLANA_CLUSTER: "devnet",
+        SOLANA_KEYPAIR_PATH: "x",
+      } as NodeJS.ProcessEnv),
+    ).toThrow(/SOLANA_RPC_URL is required/);
   });
 
   it("rejects mainnet/mainnet-beta cluster", () => {

@@ -1,6 +1,8 @@
 # Sandbox explorer — Demo Mode reference
 
-This note is for **exploring the sandbox in the product** (browser + API): what to click, what fires on the wire, and how multi-rail demo data is wired. It complements the short overview in [`README.md`](./README.md).
+> **Legacy:** These notes predate the **QVAC-only** repo positioning. Prefer **`QVAC-DEMO.md`**, **`QVAC-HARNESS.md`**, and root **`README.md`** for the supported QVAC demo story. This file is kept for historical wire-level checklists (some sections reference older multi-template exploration).
+
+This note is for **exploring the sandbox in the product** (browser + API): what to click, what fires on the wire, and how demo data is wired. It complements the short overview in [`README.md`](./README.md).
 
 ---
 

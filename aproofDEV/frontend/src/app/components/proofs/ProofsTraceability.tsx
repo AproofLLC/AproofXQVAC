@@ -14,7 +14,7 @@ import {
   TableRow,
 } from "../ui/table";
 import { IntegrationStatusStrip } from "./IntegrationStatusStrip";
-import { demoTraceabilityIntro } from "../../../util/demo-scenario-copy";
+import { demoTraceabilityIntro, demoTraceabilityProgressionEmptyMessage } from "../../../util/demo-scenario-copy";
 import { formatLocalDateTime, truthScalar } from "./truth-display";
 import { ProofAnchorMetadataSection } from "./proof-anchor-metadata-section";
 
@@ -29,7 +29,12 @@ export function ProofsTraceability({
 }) {
   const intQ = useIntegrationStatus(subjectId);
   const listQ = useLineages(subjectId);
-  const items = listQ.data?.items ?? [];
+  const rawItems = listQ.data?.items ?? [];
+  /** QVAC demo: only multi-version lineages belong in Traceability (defense in depth vs API). */
+  const displayItems = useMemo(() => {
+    if (!demoMode) return rawItems;
+    return rawItems.filter((l) => Number(l.version_count) >= 2);
+  }, [demoMode, rawItems]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -37,17 +42,19 @@ export function ProofsTraceability({
   }, [subjectId, shellResetEpoch]);
 
   useEffect(() => {
-    if (items.length === 0) {
+    if (displayItems.length === 0) {
       setSelectedId(null);
       return;
     }
     setSelectedId((prev) => {
-      if (prev && items.some((l) => l.lineage_id === prev)) return prev;
-      return items[0]!.lineage_id;
+      if (prev && displayItems.some((l) => l.lineage_id === prev)) return prev;
+      return displayItems[0]!.lineage_id;
     });
-  }, [items]);
+  }, [displayItems]);
 
-  const detailQ = useLineage(selectedId ?? undefined);
+  const detailLineageId =
+    selectedId != null && displayItems.some((l) => l.lineage_id === selectedId) ? selectedId : undefined;
+  const detailQ = useLineage(detailLineageId);
   const d = detailQ.data;
 
   const timeline = useMemo(() => {
@@ -60,13 +67,14 @@ export function ProofsTraceability({
   if (listQ.error) {
     return <QuerySectionError error={listQ.error as Error} title="Lineages unavailable" />;
   }
-  if (items.length === 0) {
+  if (displayItems.length === 0) {
     return (
       <div className="space-y-4">
         {!demoMode ? <IntegrationStatusStrip s={intQ.data} loading={intQ.isLoading} /> : null}
         <div className="text-sm text-muted-foreground p-4 border border-border rounded-xl leading-relaxed">
-          No lineage available yet. Ingest versioned events on a shared lineage, or run &quot;Run Version Update&quot; in
-          Demo controls.
+          {demoMode
+            ? demoTraceabilityProgressionEmptyMessage()
+            : 'No lineage available yet. Ingest versioned events on a shared lineage, or run "Run Version Update" in Demo controls.'}
         </div>
       </div>
     );
@@ -96,7 +104,7 @@ export function ProofsTraceability({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {items.map((lineage) => (
+              {displayItems.map((lineage) => (
                 <TableRow
                   key={lineage.lineage_id}
                   className={`cursor-pointer ${selectedId === lineage.lineage_id ? "bg-accent" : "hover:bg-accent/50"}`}
@@ -124,6 +132,10 @@ export function ProofsTraceability({
           <QuerySectionError error={detailQ.error as Error} title="Lineage detail unavailable" />
         ) : !d ? (
           <div className="text-sm text-muted-foreground">No lineage detail available.</div>
+        ) : demoMode && timeline.length < 2 ? (
+          <div className="flex-1 flex items-center justify-center p-6 rounded-xl border border-border text-sm text-muted-foreground text-center leading-relaxed">
+            {demoTraceabilityProgressionEmptyMessage()}
+          </div>
         ) : (
           <div className="flex-1 overflow-y-auto p-4 rounded-xl border border-border bg-card space-y-4">
             <h3 className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Lineage detail</h3>

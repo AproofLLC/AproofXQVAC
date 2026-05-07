@@ -86,6 +86,11 @@ export async function listLineagesForSubject(
     environmentId: string;
     limit: number;
     offset: number;
+    /**
+     * When >= 2, only lineages with at least this many canonical events are listed (QVAC demo traceability).
+     * Single-event lineages remain in `canonical_events`; they are omitted only from this aggregation.
+     */
+    minEventsPerLineage?: number;
   }
 ): Promise<{ items: LineageListItem[]; total: number }> {
   const scope = and(
@@ -94,16 +99,25 @@ export async function listLineagesForSubject(
     eq(canonicalEvents.environmentId, params.environmentId)
   );
 
-  const countRows = await db
+  const progressionThreshold =
+    typeof params.minEventsPerLineage === "number" && params.minEventsPerLineage >= 2
+      ? params.minEventsPerLineage
+      : null;
+
+  const lineageGroupKeysBase = db
     .select({
       lineageId: canonicalEvents.eventLineageId,
     })
     .from(canonicalEvents)
     .where(scope)
     .groupBy(canonicalEvents.eventLineageId);
+
+  const countRows = await (progressionThreshold !== null
+    ? lineageGroupKeysBase.having(sql`count(*) >= ${progressionThreshold}`)
+    : lineageGroupKeysBase);
   const total = countRows.length;
 
-  const groupRows = await db
+  const listBase = db
     .select({
       lineageId: canonicalEvents.eventLineageId,
       artifactId: sql<string>`min(${canonicalEvents.artifactId}::text)`,
@@ -118,6 +132,10 @@ export async function listLineagesForSubject(
     .orderBy(desc(max(canonicalEvents.occurredAt)))
     .limit(params.limit)
     .offset(params.offset);
+
+  const groupRows = await (progressionThreshold !== null
+    ? listBase.having(sql`count(*) >= ${progressionThreshold}`)
+    : listBase);
 
   const items: LineageListItem[] = groupRows.map((r) => ({
     lineage_id: r.lineageId,

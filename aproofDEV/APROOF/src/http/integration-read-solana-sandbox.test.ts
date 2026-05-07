@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { openPgliteMemory } from "../db/pglite.js";
 import { runSandboxAnchorCoordinatorForSubject } from "../anchor/sandbox-anchor-coordinator.js";
 import { formatSandboxAnchorPayload, SOLANA_SANDBOX_ROUTE } from "../anchor/sandbox-anchor-constants.js";
@@ -8,6 +8,23 @@ import { processEvent } from "../pipeline/process-event.js";
 import { APROOF_DEFAULT_INGEST_SOURCE_TYPE_KEY, createSubject } from "./subject-service.js";
 import { cleanSystemControlPayload } from "../demo/demo-clean-payloads.js";
 import { getIntegrationStatus } from "./integration-read-service.js";
+
+const CLEAR_QVAC_CHAIN_ENV = [
+  "ANCHOR_MODE",
+  "APROOF_QVAC_DEMO_MODE",
+  "SOLANA_RPC_URL",
+  "SOLANA_CLUSTER",
+  "SOLANA_KEYPAIR_PATH",
+  "SOLANA_TARGET_BALANCE_SOL",
+  "SOLANA_AUTO_AIRDROP_DEVNET",
+  "SOLANA_AUTOCREATE_DEVNET_WALLET",
+] as const;
+
+beforeEach(() => {
+  for (const k of CLEAR_QVAC_CHAIN_ENV) {
+    delete process.env[k];
+  }
+});
 
 describe("integration read (solana-sandbox anchor readout)", () => {
   it("exposes solana-sandbox route, simulated fields, and honest external_attested on integration-status", async () => {

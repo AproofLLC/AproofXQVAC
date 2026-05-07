@@ -21,6 +21,8 @@ export type SubjectCoreBlock = {
   organization_id: string;
   environment_id: string;
   environment: string;
+  /** Human hint for known demo identities; null when unset. */
+  display_name: string | null;
   external_key: string | null;
   created_at: string;
   latest_event_timestamp: string | null;
@@ -35,6 +37,7 @@ export const SUBJECT_CORE_JSON_KEYS: (keyof SubjectCoreBlock)[] = [
   "organization_id",
   "environment_id",
   "environment",
+  "display_name",
   "external_key",
   "created_at",
   "latest_event_timestamp",

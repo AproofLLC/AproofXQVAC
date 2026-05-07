@@ -1,4 +1,4 @@
-import "dotenv/config";
+import "./src/config/load-env.js";
 import { defineConfig } from "drizzle-kit";
 
 /** Migrations live in ./drizzle; apply with `npm run db:migrate`. */

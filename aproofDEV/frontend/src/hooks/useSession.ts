@@ -1,15 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiFetch, ApiError } from "../api/client";
+import { isNoSessionBody } from "../api/session-guard";
 import type { Session } from "../api/types";
-
-function isNoSessionBody(data: unknown): data is { authenticated: false } {
-  return (
-    !!data &&
-    typeof data === "object" &&
-    "authenticated" in data &&
-    (data as { authenticated?: unknown }).authenticated === false
-  );
-}
 
 export function useSession(enabled = true) {
   return useQuery({

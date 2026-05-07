@@ -4,17 +4,24 @@ coverage/
 data/
 tmp/
 .local/
+.local/solana/
 logs/
 .vite/
 
-# Local secrets — never commit; preflight checks git-tracked files only (see root README).
-.env
-.env.*
-!.env.example
+# Solana CLI / local anchor key material (explicit; never commit)
 *.keypair.json
 anchor-devnet.json
+*.secret.json
+id.json
 wallets/
 secrets/
+
+# Local secrets — never commit; preflight checks git-tracked files only (see root README).
+.env
+.env.local
+.env.*.local
+.env.*
+!.env.example
 
 *.log
 **/*.log

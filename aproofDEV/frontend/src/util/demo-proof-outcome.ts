@@ -65,7 +65,8 @@ function railNonConformantSubline(rail: string): string {
 }
 
 /**
- * Proof list / detail: driven only by `ProofListSummary` + rail (no scenario button intent).
+ * Proof list / detail: driven primarily by `ProofListSummary` + rail.
+ * When QVAC scenario metadata is present, prefer it over generic rail copy.
  */
 export function getDemoProofOutcomePresentation(
   rail: string,
@@ -76,8 +77,24 @@ export function getDemoProofOutcomePresentation(
     | "failed_angles"
     | "primary_failure_category"
     | "proof_sufficiency"
+    | "qvac_demo_action"
+    | "qvac_scenario_label"
+    | "qvac_scenario_summary"
+    | "qvac_expected_lineage_behavior"
   >,
 ): DemoProofOutcomePresentation {
+  if (sum.qvac_scenario_label && sum.qvac_scenario_summary) {
+    const lineageNote =
+      sum.qvac_expected_lineage_behavior === "preserve_lineage_increment_version"
+        ? "Same event_lineage_id and artifact_id; event_version incremented."
+        : null;
+    return {
+      headline: sum.qvac_scenario_label,
+      subheadline: sum.qvac_scenario_summary,
+      baselineDetail: lineageNote,
+    };
+  }
+
   const cls = classifyEngineProofOutcome(sum.proof_status);
   const fl = sum.failure_locator_summary;
   const angleLabel = fl?.angle ? angleTitle(fl.angle) : null;

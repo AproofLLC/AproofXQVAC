@@ -19,6 +19,11 @@ import { evaluatePolicyIntegrityMvp } from "./policy-evaluator.js";
 import type { PostEventBody } from "../http/events-schema.js";
 import { deriveAllAngleBaselines } from "../baselines/baseline-registry.js";
 import {
+  deriveQvacSandboxAngleBaselines,
+  evaluateQvacSandboxBaseline,
+  isQvacSandboxDemoPayload,
+} from "../qvac/qvac-sandbox-baseline.js";
+import {
   checkDuplicateContracts,
   computeHashes,
   detectLineageAnomaly,
@@ -192,10 +197,13 @@ export async function processEvent(db: Db, body: PostEventBody): Promise<Process
 
     /* ---- angle evaluation ---- */
     const rail = subject.railType as RailType;
-    const baselineByAngle = deriveAllAngleBaselines({
-      subjectType: rail,
-      canonicalEvent: { payload: (body.payload ?? {}) as Record<string, unknown>, trace_id: body.trace_id },
-    });
+    const payloadFlat = (body.payload ?? {}) as Record<string, unknown>;
+    const baselineByAngle = isQvacSandboxDemoPayload(body.payload)
+      ? deriveQvacSandboxAngleBaselines(payloadFlat)
+      : deriveAllAngleBaselines({
+          subjectType: rail,
+          canonicalEvent: { payload: payloadFlat, trace_id: body.trace_id },
+        });
     const proofOut: PipelineProofUnit[] = [];
     let failureLocatorsCreated = 0;
     const host = payloadHost(body.payload as Record<string, unknown>);
@@ -316,7 +324,11 @@ export async function processEvent(db: Db, body: PostEventBody): Promise<Process
       const baseline_snapshot = baselineByAngle[unit.angle] ?? null;
       const diff = unitDiff(unit.status, unit.delta_code);
       const [existing] = await tx
-        .select({ evidenceJson: proofUnits.evidenceJson })
+        .select({
+          evidenceJson: proofUnits.evidenceJson,
+          expectedJson: proofUnits.expectedJson,
+          observedJson: proofUnits.observedJson,
+        })
         .from(proofUnits)
         .where(eq(proofUnits.proofId, unit.proof_id))
         .limit(1);
@@ -324,9 +336,39 @@ export async function processEvent(db: Db, body: PostEventBody): Promise<Process
         existing?.evidenceJson && typeof existing.evidenceJson === "object"
           ? (existing.evidenceJson as Record<string, unknown>)
           : {};
+      const qvacCtx = isQvacSandboxDemoPayload(body.payload);
+      const qv = qvacCtx ? evaluateQvacSandboxBaseline(payloadFlat) : null;
+      const ar = qv?.angle_results[unit.angle];
+      const qvacContract = qvacCtx && qv && ar
+        ? {
+            baseline_id: qv.baseline_id,
+            baseline_mode: "hardwired_demo",
+            baseline_source: "qvac_hardwired",
+            baseline_type: "required",
+            enforcement_mode: qv.enforcement_mode,
+            expected: ar.expected,
+            actual: ar.actual,
+            compared_fields: Object.keys(ar.expected).sort(),
+            changed_fields: [...ar.missing_or_invalid_fields].sort(),
+            reason_code: unit.status === "violated" ? unit.delta_code : "OK",
+          }
+        : null;
+      const nextExpected =
+        existing?.expectedJson && typeof existing.expectedJson === "object"
+          ? { ...(existing.expectedJson as Record<string, unknown>) }
+          : {};
+      const nextObserved =
+        existing?.observedJson && typeof existing.observedJson === "object"
+          ? { ...(existing.observedJson as Record<string, unknown>) }
+          : {};
+      if (qvacContract) {
+        nextExpected.qvac_hardwired_contract = qvacContract;
+        nextObserved.qvac_hardwired_actual = ar!.actual;
+      }
       await tx
         .update(proofUnits)
         .set({
+          ...(qvacContract ? { expectedJson: nextExpected as object, observedJson: nextObserved as object } : {}),
           evidenceJson: {
             ...evidenceBase,
             evidence_records: [
@@ -349,6 +391,7 @@ export async function processEvent(db: Db, body: PostEventBody): Promise<Process
             ],
             baseline_snapshot,
             diff,
+            ...(qvacContract ? { qvac_hardwired_envelope: qvacContract } : {}),
           } as object,
         })
         .where(eq(proofUnits.proofId, unit.proof_id));

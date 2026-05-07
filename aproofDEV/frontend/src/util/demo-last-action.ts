@@ -5,6 +5,9 @@ import {
   type DemoOutcomeClass,
 } from "./demo-proof-outcome";
 
+/** Kinds surfaced in the demo shell last-action line. */
+export type DemoLastActionKind = DemoScenarioActionKind | "full_reset" | "prepare_reset";
+
 function outcomeClause(cls: DemoOutcomeClass, rail: string): string {
   const r = rail?.trim() || "system";
   if (cls === "conformant") {
@@ -34,7 +37,7 @@ function outcomeClause(cls: DemoOutcomeClass, rail: string): string {
  */
 export function formatDemoLastActionLine(
   rail: string,
-  kind: DemoScenarioActionKind | "full_reset",
+  kind: DemoLastActionKind,
   snapshotStatus: string | null | undefined,
 ): string {
   const cls = classifyEngineProofOutcome(snapshotStatus);
@@ -57,8 +60,13 @@ export function formatDemoLastActionLine(
     return `Last action: ${scenario} → ${tail}`;
   }
 
+  if (kind === "prepare_reset") {
+    const resetShort = snapshotStatus?.trim() ? outcomeShortLabel(snapshotStatus) : "not evaluated";
+    return `Last action: Demo reset — cleared; ready to run scenarios (latest proof ${resetShort}).`;
+  }
+
   if (kind === "full_reset") {
-    return `Last action: ${scenario} → workspace restored; latest proof ${short}.`;
+    return `Last action: Demo replay → latest proof ${short}.`;
   }
 
   return `Last action: ${scenario} → ${tail}`;

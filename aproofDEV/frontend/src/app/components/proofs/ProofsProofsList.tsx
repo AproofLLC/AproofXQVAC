@@ -8,15 +8,19 @@ import type {
   ProductAngleResult,
   ProductProof,
 } from "../../../api/types";
+import { normalizeAnchorMetadataFromApi } from "../../../api/anchor-metadata";
 import { apiFetch } from "../../../api/client";
 import { ProofAnchorMetadataSection } from "./proof-anchor-metadata-section";
-import { SESSION_PENDING_PROOF_ID_KEY } from "../../../constants/storage-keys";
+import { SESSION_LAST_INGEST_RESULT_KEY, SESSION_PENDING_PROOF_ID_KEY } from "../../../constants/storage-keys";
 import { baselineUxState, explainAngleReasonCode } from "../../../util/proof-explanations";
+import { useQvacIntegrationStatus } from "../../../hooks/useQvacIntegrationStatus";
+import { qvacUiForceLocalSandboxPresentation } from "../../../util/qvac-anchor-ui";
 import { useEvents } from "../../../hooks/useEvents";
 import { useProof } from "../../../hooks/useProof";
 import { useProofs } from "../../../hooks/useProofs";
 import { getDemoProofOutcomePresentation } from "../../../util/demo-proof-outcome";
 import { mergeProductAnglesDetailOrder } from "../../../util/angle-merge";
+import { computeProofSummaryVerificationCopy } from "../../../util/qvac-proof-summary-verification";
 import { QuerySectionError } from "../QuerySectionError";
 import { Separator } from "../ui/separator";
 import { TableLoadingState } from "../ui/loading-state";
@@ -73,12 +77,16 @@ function proofStatusPresentation(status: string | null | undefined): { label: st
 
 function proofRowSummary(sum: ProofListSummary | undefined): string {
   if (!sum) return "";
+  if (sum.qvac_scenario_label && sum.qvac_scenario_summary) {
+    return `${sum.qvac_scenario_label}: ${sum.qvac_scenario_summary}`;
+  }
   const fl = sum.failure_locator_summary;
   if (fl && (fl.reason_code || fl.angle)) {
     const parts = [fl.angle, fl.reason_code].filter((x) => x && String(x).trim() !== "");
     if (parts.length) return parts.join(" · ");
   }
   if (sum.primary_failure_category) return String(sum.primary_failure_category);
+  if (sum.proof_summary && sum.proof_summary.trim() !== "") return sum.proof_summary;
   if (sum.proof_sufficiency) return String(sum.proof_sufficiency);
   if (sum.event_type) return `Evaluated: ${sum.event_type}`;
   return "";
@@ -114,6 +122,12 @@ export function ProofsProofsList({
   const items = listQ.data?.items ?? [];
 
   useEffect(() => {
+    try {
+      sessionStorage.removeItem(SESSION_PENDING_PROOF_ID_KEY);
+      sessionStorage.removeItem(SESSION_LAST_INGEST_RESULT_KEY);
+    } catch {
+      /* ignore */
+    }
     setSelectedProofId(null);
   }, [subjectId, shellResetEpoch]);
 
@@ -218,6 +232,7 @@ export function ProofsProofsList({
                 const ts = sum?.event_timestamp;
                 const statusVis = proofStatusPresentation(sum?.proof_status ?? null);
                 const summaryText = proofRowSummary(sum);
+                const qvacSummaryLines = sum?.qvac_scenario_label && sum?.qvac_scenario_summary;
                 const demoPres =
                   demoMode && demoRail && sum
                     ? getDemoProofOutcomePresentation(demoRail, {
@@ -226,6 +241,10 @@ export function ProofsProofsList({
                         failed_angles: sum.failed_angles,
                         primary_failure_category: sum.primary_failure_category,
                         proof_sufficiency: sum.proof_sufficiency,
+                        qvac_demo_action: sum.qvac_demo_action,
+                        qvac_scenario_label: sum.qvac_scenario_label,
+                        qvac_scenario_summary: sum.qvac_scenario_summary,
+                        qvac_expected_lineage_behavior: sum.qvac_expected_lineage_behavior,
                       })
                     : null;
                 return (
@@ -261,7 +280,14 @@ export function ProofsProofsList({
                       })()}
                     </TableCell>
                     <TableCell className="text-xs align-top min-w-0 leading-snug text-muted-foreground whitespace-normal break-words">
-                      <div className="break-words">{summaryText || "—"}</div>
+                      {qvacSummaryLines ? (
+                        <div className="space-y-1">
+                          <div className="font-medium text-foreground/95 break-words">{sum!.qvac_scenario_label}</div>
+                          <div className="break-words">{sum!.qvac_scenario_summary}</div>
+                        </div>
+                      ) : (
+                        <div className="break-words">{summaryText || "—"}</div>
+                      )}
                       {demoPres ? (
                         <div className="mt-2 space-y-1 rounded-md border border-border/70 bg-muted/20 p-2 overflow-hidden">
                           <div className="text-[11px] font-medium text-foreground/95 leading-snug break-words">
@@ -340,6 +366,8 @@ function ProofDetailBody({
       <div className="space-y-6 p-4 sm:p-6 rounded-xl border border-border bg-card min-w-0 overflow-x-hidden">
         <SummarySection pp={pp} />
         <Separator />
+        <RuntimeUpgradeLineageSection pp={pp} />
+        <Separator />
         <SevenAnglesSection angleSlots={angleSlots} />
         <Separator />
         <BaselineVsActualSection angleSlots={angleSlots} />
@@ -357,9 +385,11 @@ function ProofDetailBody({
 }
 
 function SummarySection({ pp }: { pp: ProductProof | undefined }) {
+  const qvacQ = useQvacIntegrationStatus();
+  const forceLocalSandbox = qvacUiForceLocalSandboxPresentation(qvacQ.data, qvacQ.isLoading);
   const statusVis = proofStatusPresentation(pp?.proof_status ?? null);
   const [verificationStatus, setVerificationStatus] = useState<
-    "loading" | "valid" | "invalid" | "not_anchored" | "error"
+    "loading" | "valid" | "invalid" | "not_anchored" | "local_valid" | "error"
   >("loading");
   const [verification, setVerification] = useState<ProofVerificationResponse | null>(null);
 
@@ -379,7 +409,7 @@ function SummarySection({ pp }: { pp: ProductProof | undefined }) {
       .then((res) => {
         if (cancelled) return;
         const status = res.verification_status;
-        if (status === "valid" || status === "invalid" || status === "not_anchored" || status === "error") {
+        if (status === "valid" || status === "invalid" || status === "not_anchored" || status === "local_valid" || status === "error") {
           setVerificationStatus(status);
         } else {
           setVerificationStatus("error");
@@ -395,12 +425,46 @@ function SummarySection({ pp }: { pp: ProductProof | undefined }) {
     return () => {
       cancelled = true;
     };
-  }, [pp?.proof_id]);
+  }, [pp?.proof_id, pp?.anchor_status, pp?.anchor_tx_hash, pp?.anchor_explorer_url, pp?.anchor_mode]);
 
-  const summaryExplorerHref = useMemo(
-    () => (pp != null ? pp.anchor_explorer_url?.trim() || verification?.explorer_url?.trim() || null : null),
-    [pp, verification],
-  );
+  const anchorSummaryMeta = useMemo(() => {
+    if (!pp) return null;
+    return normalizeAnchorMetadataFromApi(
+      {
+        anchor_chain: pp.anchor_chain,
+        anchor_tx_hash: pp.anchor_tx_hash,
+        anchor_timestamp: pp.anchor_timestamp,
+        anchor_batch_id: pp.anchor_batch_id,
+        anchor_root_hash: pp.anchor_root_hash,
+        proof_count: pp.anchor_proof_count,
+        anchor_proof_count: pp.anchor_proof_count,
+        proof_ids: pp.anchor_proof_ids,
+        anchor_proof_ids: pp.anchor_proof_ids,
+        anchor_status: pp.anchor_status,
+        explorer_url: pp.anchor_explorer_url ?? verification?.explorer_url,
+        wallet_public_key: pp.anchor_wallet_public_key,
+        confirmation_status: pp.anchor_confirmation_status,
+        error_message: pp.anchor_error_message,
+        anchor_mode: pp.anchor_mode,
+      },
+      { forceLocalSandbox },
+    );
+  }, [pp, verification, forceLocalSandbox]);
+
+  const summaryExplorerHref = useMemo(() => {
+    if (!pp || !anchorSummaryMeta) return null;
+    if (forceLocalSandbox) return null;
+    if (anchorSummaryMeta.anchor_mode !== "solana-devnet" || !anchorSummaryMeta.tx_signature) return null;
+    const href = pp.anchor_explorer_url?.trim() || verification?.explorer_url?.trim() || null;
+    return href && href.length > 0 ? href : null;
+  }, [pp, verification, anchorSummaryMeta, forceLocalSandbox]);
+
+  const verificationCopy =
+    pp != null
+      ? computeProofSummaryVerificationCopy(pp, verificationStatus, {
+          qvacSandboxPresentation: forceLocalSandbox,
+        })
+      : null;
 
   return (
     <TruthSection title="A. Summary">
@@ -408,6 +472,9 @@ function SummarySection({ pp }: { pp: ProductProof | undefined }) {
         <div className="text-sm text-muted-foreground">No data yet</div>
       ) : (
         <>
+          {qvacQ.isLoading ? (
+            <p className="text-xs text-muted-foreground mb-2">Anchor metadata loading…</p>
+          ) : null}
           <div className="flex flex-wrap items-center gap-2 mb-2">
             <span className="text-xs text-muted-foreground">Status</span>
             <Badge variant="outline" className={`text-[10px] font-normal ${statusVis.className}`}>
@@ -426,27 +493,65 @@ function SummarySection({ pp }: { pp: ProductProof | undefined }) {
           <TruthRow label="proof_digest" value={truthScalar(pp.proof_digest)} />
           <TruthRow label="anchor_batch_id" value={truthScalar(pp.anchor_batch_id)} />
           <TruthRow label="anchor_status" value={truthScalar(pp.anchor_status)} />
+          <TruthRow
+            label="anchor · mode (summary)"
+            value={truthScalar(forceLocalSandbox ? "sandbox" : (anchorSummaryMeta?.anchor_mode ?? "—"))}
+          />
+          <TruthRow
+            label="anchor · network (summary)"
+            value={truthScalar(
+              anchorSummaryMeta?.network ?? (qvacQ.isLoading ? "Anchor metadata loading…" : "Not anchored yet"),
+            )}
+          />
           <div className="pt-2">
             <div className="text-xs text-muted-foreground mb-1">Verification</div>
             <TruthRow label="status" value={truthScalar(verificationStatus)} />
-            {verificationStatus === "valid" ? (
-              <TruthRow label="result" value="✔ Verified against anchored root" />
+            {verificationCopy?.showVerifiedAgainstSolanaDevnetAnchor ? (
+              <TruthRow label="result" value="✔ Verified against Solana devnet anchor" />
             ) : null}
-            {verificationStatus === "invalid" ? (
+            {verificationCopy?.showProofVerifiedLocally ? (
+              <TruthRow label="result" value="✔ Proof verified locally" />
+            ) : null}
+            {verificationCopy?.showSandboxProofBatchGenerated ? (
+              <TruthRow label="result" value="✔ Sandbox proof batch generated" />
+            ) : null}
+            {verificationCopy?.showSandboxAnchorStored ? (
+              <TruthRow label="result" value="✔ Sandbox anchor stored" />
+            ) : null}
+            {(
+              !forceLocalSandbox &&
+              verificationStatus === "invalid" &&
+              pp.anchor_mode === "solana-devnet" &&
+              pp.anchor_tx_hash?.trim()
+            ) ? (
+              <TruthRow label="result" value="❌ Mismatch with Solana devnet anchored root" />
+            ) : null}
+            {(
+              !forceLocalSandbox &&
+              verificationStatus === "invalid" &&
+              !(pp.anchor_mode === "solana-devnet" && pp.anchor_tx_hash?.trim())
+            ) ? (
               <TruthRow label="result" value="❌ Mismatch with anchored root" />
+            ) : null}
+            {forceLocalSandbox && verificationStatus === "invalid" ? (
+              <TruthRow label="result" value="❌ Mismatch with sandbox anchor" />
             ) : null}
             {verificationStatus === "not_anchored" ? <TruthRow label="result" value="No anchor found" /> : null}
             {verificationStatus === "error" ? <TruthRow label="result" value="Verification error" /> : null}
-            {summaryExplorerHref ? (
-              <TruthRow
-                label="explorer_url"
-                value={
+            <TruthRow
+              label="explorer_url"
+              value={
+                forceLocalSandbox && pp.anchor_status === "anchored" ? (
+                  truthScalar("✔ Sandbox anchor generated")
+                ) : summaryExplorerHref ? (
                   <a className="underline" href={summaryExplorerHref} target="_blank" rel="noreferrer">
                     View on Solana Explorer →
                   </a>
-                }
-              />
-            ) : null}
+                ) : (
+                  truthScalar(forceLocalSandbox ? "Not applicable (Solana sandbox)" : "No Solana transaction")
+                )
+              }
+            />
           </div>
         </>
       )}
@@ -569,6 +674,37 @@ function BaselineVsActualSection({
   );
 }
 
+function RuntimeUpgradeLineageSection({ pp }: { pp: ProductProof | undefined }) {
+  if (!pp || pp.qvac_demo_action !== "runtime_upgrade") return null;
+  const prevRaw = pp.qvac_previous_event_version;
+  const prev =
+    prevRaw !== undefined && prevRaw !== null
+      ? prevRaw
+      : pp.event_version != null && pp.event_version > 1
+        ? pp.event_version - 1
+        : null;
+  const cur = pp.event_version;
+  const lineageOk =
+    pp.qvac_expected_lineage_behavior === "preserve_lineage_increment_version" || pp.qvac_demo_action === "runtime_upgrade";
+  const versionOk = prev !== null && cur !== undefined && cur > prev;
+
+  return (
+    <TruthSection title="Runtime upgrade lineage (QVAC demo)">
+      <p className="text-xs text-muted-foreground mb-3 leading-relaxed">
+        Runtime upgrade appends a new proof version on the same QVAC lineage. It does not reset the demo; if no prior
+        event exists, the server runs <span className="font-medium text-foreground/90">Clean Proof</span> first, then the
+        upgrade.
+      </p>
+      <TruthRow label="event_lineage_id" value={truthScalar(pp.event_lineage_id)} />
+      <TruthRow label="previous_event_version" value={truthScalar(prev)} />
+      <TruthRow label="current_event_version" value={truthScalar(cur)} />
+      <TruthRow label="artifact_id" value={truthScalar(pp.artifact_id)} />
+      <TruthRow label="lineage preserved" value={lineageOk ? truthScalar("yes") : truthScalar("—")} />
+      <TruthRow label="version incremented" value={versionOk ? truthScalar("yes") : truthScalar("—")} />
+    </TruthSection>
+  );
+}
+
 function EventTraceSection({ pp }: { pp: ProductProof | undefined }) {
   return (
     <TruthSection title="D. Event trace (product_proof event identity)">
@@ -621,8 +757,11 @@ function LineageTimelineSection({ eventsQ }: { eventsQ: ReturnType<typeof useEve
               <ol className="list-decimal list-inside space-y-2 text-xs font-mono">
                 {(groups.get(lineageId) ?? []).map((e) => (
                   <li key={e.event_id} className="break-all">
-                    event_version={e.version} · event_timestamp (local)={formatLocalDateTime(e.timestamp ?? e.occurred_at)} ·
-                    event_id={e.event_id}
+                    {e.qvac_scenario_label ? (
+                      <span className="text-foreground/95 font-medium">{e.qvac_scenario_label} · </span>
+                    ) : null}
+                    event_version={e.version} · event_timestamp (local)={formatLocalDateTime(e.timestamp ?? e.occurred_at)}{" "}
+                    · event_id={e.event_id}
                     {e.artifact_id != null && e.artifact_id !== "" ? (
                       <> · artifact_id={truthScalar(e.artifact_id)}</>
                     ) : null}
