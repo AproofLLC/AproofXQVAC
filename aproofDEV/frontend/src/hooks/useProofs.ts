@@ -10,5 +10,8 @@ export function useProofs(subjectId: string | undefined, limit = 100, offset = 0
         `/subjects/${subjectId}/proofs?limit=${limit}&offset=${offset}`,
       ),
     enabled: Boolean(subjectId),
+    // Proofs tab is the "truth center" and must not serve a 15s-fresh stale snapshot after demo ingests.
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 }

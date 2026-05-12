@@ -1,19 +1,23 @@
+import { resolveAnchorMode } from "../anchor/solana-devnet-anchor.js";
 import { assessQvacDevnetReadinessCached, stripReadinessCacheFields } from "./qvac-readiness-cache.js";
 import type { QvacDevnetReadinessResult } from "./qvac-devnet-readiness.js";
 import { resolveQvacDemoMode } from "./qvac-demo-mode-env.js";
 
 /**
- * Before accepting traffic: when `APROOF_QVAC_DEMO_MODE=devnet`, require working Solana devnet config
- * and sufficient balance (with optional airdrop same as writer).
- * @returns The assessment when devnet demo mode ran the check (success or failure); `null` when skipped.
+ * Before accepting traffic: when real Solana devnet anchoring is configured (`ANCHOR_MODE=solana-devnet`),
+ * or when `APROOF_QVAC_DEMO_MODE=devnet`, require working Solana devnet config and sufficient balance.
+ * @returns The assessment when devnet checks ran (success or failure); `null` when skipped.
  */
 export async function validateQvacDevnetStartupOrExit(): Promise<QvacDevnetReadinessResult | null> {
-  if (resolveQvacDemoMode() !== "devnet") {
-    console.info("[startup] QVAC strict devnet validation skipped (APROOF_QVAC_DEMO_MODE is local or unset).");
+  const anchor = resolveAnchorMode();
+  const demo = resolveQvacDemoMode();
+  if (anchor !== "solana-devnet" && demo !== "devnet") {
+    console.info(
+      "[startup] QVAC strict devnet validation skipped (ANCHOR_MODE is not solana-devnet and APROOF_QVAC_DEMO_MODE is not devnet).",
+    );
     return null;
   }
-  const { resolveAnchorMode } = await import("../anchor/solana-devnet-anchor.js");
-  if (resolveAnchorMode() !== "solana-devnet") {
+  if (anchor !== "solana-devnet") {
     console.error(
       "[startup] APROOF_QVAC_DEMO_MODE=devnet requires ANCHOR_MODE=solana-devnet (and SOLANA_CLUSTER/SOLANA_RPC_URL as configured for devnet).",
     );
@@ -25,7 +29,7 @@ export async function validateQvacDevnetStartupOrExit(): Promise<QvacDevnetReadi
   console.log(`[startup] READY_FOR_DEVNET_ANCHOR=${r.READY_FOR_DEVNET_ANCHOR}`);
   if (!r.READY_FOR_DEVNET_ANCHOR) {
     console.error(
-      "[startup] APROOF_QVAC_DEMO_MODE=devnet requires funded Solana devnet wallet + ANCHOR_MODE=solana-devnet. Fix the errors above.",
+      "[startup] ANCHOR_MODE=solana-devnet requires funded Solana devnet wallet + RPC config. Fix the errors above.",
     );
     process.exit(1);
   }

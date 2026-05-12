@@ -660,7 +660,9 @@ async function runQvacSandboxDemo(
 function qvacPayloadIsFailureBranch(payload: unknown): boolean {
   if (payload === null || typeof payload !== "object") return false;
   const p = payload as Record<string, unknown>;
-  if (p.qvac_demo_action === "failure_proof") return true;
+  // Defense in depth: some internal/demo paths historically used "failure" while the UI wire action is "failure_proof".
+  // Runtime Upgrade must never target sovereignty-violation lineages.
+  if (p.qvac_demo_action === "failure_proof" || p.qvac_demo_action === "failure") return true;
   if (p.qvac_demo_scenario === "sovereignty_violation") return true;
   return false;
 }

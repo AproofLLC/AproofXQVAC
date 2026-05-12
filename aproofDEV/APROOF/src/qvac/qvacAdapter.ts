@@ -12,6 +12,7 @@ export function getQvacIntegrationStatus() {
   }
   const demo_mode = resolveQvacDemoMode();
   const anchor_mode_env = resolveAnchorMode();
+  /** Includes `ANCHOR_MODE=solana-devnet` and `APROOF_QVAC_DEMO_MODE=devnet`. */
   const effective_qvac_anchor_mode = resolveEffectiveQvacAnchorMode();
   const qvac_anchor_network =
     effective_qvac_anchor_mode === "local_sandbox" ? "solana-sandbox" : "solana-devnet";

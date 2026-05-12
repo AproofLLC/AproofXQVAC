@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Final QVAC harness: validate packages, typecheck, QVAC tests, build (backend + frontend).
- * Appends a section to LOGS.md. Runs anchor:devnet:diagnose for LOGS (proof path does not depend on memo success).
+ * Appends a section to LOGS.local.md (gitignored) so the public tree stays free of machine-specific transcripts.
+ * Runs anchor:devnet:diagnose for the log block (proof path does not depend on memo success).
  */
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -9,10 +10,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const logsPath = join(root, "LOGS.md");
+const logsPath = join(root, "LOGS.local.md");
 
 const REQUIRED_APROOF_SCRIPTS = [
   "dev:qvac",
+  "dev:qvac:local",
   "dev:qvac:devnet",
   "test:qvac:harness",
   "qvac:demo:diagnose",
@@ -188,10 +190,10 @@ ${
   try {
     appendFileSync(logsPath, logBlock, "utf8");
     logsUpdated = true;
-    console.log(`\n[harness] Appended verification section to ${logsPath}`);
+    console.log(`\n[harness] Appended verification section to ${logsPath} (local only; not for public git)`);
   } catch (e) {
-    console.error("[harness] Failed to append LOGS.md:", e instanceof Error ? e.message : e);
-    failures.push("LOGS.md append failed");
+    console.error("[harness] Failed to append harness log:", e instanceof Error ? e.message : e);
+    failures.push("harness log append failed");
   }
 
   const filesChanged =
@@ -204,7 +206,7 @@ ${
   console.log(`Backend QVAC harness: ${backendHarnessOk ? "passed" : "failed"}`);
   console.log(`Frontend QVAC harness: ${frontendHarnessOk ? "passed" : "failed"}`);
   console.log(`Root QVAC harness: ${rootHarnessOk ? "passed" : "failed"}`);
-  console.log(`LOGS.md updated: ${logsUpdated ? "yes (section appended)" : "no"}`);
+  console.log(`LOGS.local.md updated: ${logsUpdated ? "yes (section appended)" : "no"}`);
   if (!overallPass) {
     console.log("Remaining manual step: fix failing steps above, then re-run npm run qvac:harness:verify");
   } else {

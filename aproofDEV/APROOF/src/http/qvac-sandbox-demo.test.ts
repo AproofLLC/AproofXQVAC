@@ -131,7 +131,7 @@ describe("QVAC sandbox demo", () => {
     }
   });
 
-  it("GET /qvac/status reports effective_qvac_anchor_mode=local_sandbox when local demo + ANCHOR_MODE=solana-devnet", async () => {
+  it("GET /qvac/status reports effective_qvac_anchor_mode=solana_devnet when local demo + ANCHOR_MODE=solana-devnet", async () => {
     const prev = {
       ANCHOR_MODE: process.env.ANCHOR_MODE,
       APROOF_QVAC_DEMO_MODE: process.env.APROOF_QVAC_DEMO_MODE,
@@ -149,10 +149,10 @@ describe("QVAC sandbox demo", () => {
         qvac_anchor_network?: string;
         qvac_anchor_ui_mode?: string;
       };
-      expect(body.effective_qvac_anchor_mode).toBe("local_sandbox");
-      expect(body.anchor_display).toBe("local_sandbox");
-      expect(body.qvac_anchor_network).toBe("solana-sandbox");
-      expect(body.qvac_anchor_ui_mode).toBe("sandbox");
+      expect(body.effective_qvac_anchor_mode).toBe("solana_devnet");
+      expect(body.anchor_display).toBe("solana_devnet");
+      expect(body.qvac_anchor_network).toBe("solana-devnet");
+      expect(body.qvac_anchor_ui_mode).toBe("solana-devnet");
       await app.close();
     } finally {
       process.env.ANCHOR_MODE = prev.ANCHOR_MODE;
@@ -980,6 +980,23 @@ describe("QVAC sandbox demo", () => {
       const lineageItems = (JSON.parse(lineagesHttp.payload) as { items: Array<{ version_count: number }> }).items;
       expect(lineageItems).toHaveLength(1);
       expect(lineageItems[0]!.version_count).toBe(2);
+
+      const proofsHttp = await app.inject({
+        method: "GET",
+        url: `/subjects/${subjectId}/proofs?limit=100&offset=0`,
+        headers: { cookie: sessionCookie },
+      });
+      expect(proofsHttp.statusCode).toBe(200);
+      const proofBody = JSON.parse(proofsHttp.payload) as {
+        items: Array<{
+          proof_list_summary?: { proof_id?: string | null; qvac_demo_action?: string | null; lineage_id?: string | null };
+          product_proof?: { proof_id?: string | null; qvac_demo_action?: string | null; event_lineage_id?: string | null };
+        }>;
+      };
+      // Proof list endpoint must show ALL three proofs; UI must never need to infer/merge versions.
+      expect(proofBody.items).toHaveLength(3);
+      const proofIds = proofBody.items.map((i) => i.proof_list_summary?.proof_id ?? i.product_proof?.proof_id).filter(Boolean);
+      expect(new Set(proofIds).size).toBe(3);
 
       await app.close();
     } finally {

@@ -6,6 +6,7 @@ import {
   getWalletBalanceLamports,
   ensureDevnetBalanceLamports,
   submitSolanaDevnetMemo,
+  buildSolanaExplorerUrl,
 } from "../anchor/solana-devnet-anchor.js";
 import { mapSolanaRpcCallerError } from "../anchor/solana-rpc-errors.js";
 import {
@@ -74,8 +75,11 @@ export async function assessQvacDevnetReadiness(opts?: {
   lines.push(`ANCHOR_MODE=${env.ANCHOR_MODE ?? "(unset → mock)"}`);
   lines.push(`SOLANA_CLUSTER=${env.SOLANA_CLUSTER ?? "(unset — required)"}`);
   lines.push(
-    `SOLANA_RPC_URL=${env.SOLANA_RPC_URL?.trim() ? "[set]" : effective === "solana_devnet" ? "(unset — required for solana_devnet readiness)" : "(unset)"}`,
+    `SOLANA_RPC_URL=${env.SOLANA_RPC_URL?.trim() ? "[set]" : effective === "solana_devnet" && !env.SOLANA_DEVNET_RPC_URL?.trim() ? "(unset — required for solana_devnet readiness)" : "(unset)"}`,
   );
+  lines.push(`SOLANA_DEVNET_RPC_URL=${env.SOLANA_DEVNET_RPC_URL?.trim() ? "[set]" : "(unset)"}`);
+  lines.push(`SOLANA_KEYPAIR_PATH=${env.SOLANA_KEYPAIR_PATH?.trim() ? "[set]" : "(default)"}`);
+  lines.push(`SOLANA_WALLET_SECRET=${env.SOLANA_WALLET_SECRET?.trim() ? "[set]" : "(unset)"}`);
 
   if (effective === "local_sandbox") {
     lines.push(
@@ -107,9 +111,9 @@ export async function assessQvacDevnetReadiness(opts?: {
     return readinessFail(lines, effective, "SOLANA_CLUSTER", msg);
   }
 
-  if (!env.SOLANA_RPC_URL?.trim()) {
+  if (!env.SOLANA_RPC_URL?.trim() && !env.SOLANA_DEVNET_RPC_URL?.trim()) {
     const msg =
-      "SOLANA_RPC_URL is required for solana_devnet readiness checks (set explicitly; implicit cluster RPC is not accepted here).";
+      "SOLANA_RPC_URL or SOLANA_DEVNET_RPC_URL is required for solana_devnet readiness checks (set explicitly; implicit cluster RPC is not accepted here).";
     return readinessFail(lines, effective, "rpc", msg);
   }
 
@@ -124,6 +128,11 @@ export async function assessQvacDevnetReadiness(opts?: {
   lines.push(`resolved_wallet_path=${config.keypairPathAbsolute}`);
   lines.push(`resolved_rpc_url=${config.rpcUrl}`);
   lines.push(`resolved_explorer_base=${config.explorerBaseUrl}`);
+  const explorerProbeUrl = buildSolanaExplorerUrl("EXAMPLE_SIGNATURE", config.explorerBaseUrl, config.cluster);
+  lines.push(`explorer_url_probe=${explorerProbeUrl}`);
+  if (!/cluster=devnet/i.test(explorerProbeUrl)) {
+    return readinessFail(lines, effective, "EXPLORER_URL", "explorer URL construction must include cluster=devnet");
+  }
   lines.push(`operational_target_lamports=${config.operationalTargetLamports}`);
   lines.push(`airdrop_max_rounds=${config.airdropMaxRounds}`);
 

@@ -11,7 +11,7 @@
     "dev:qvac": "cross-env VITE_API_PROXY_TARGET=http://127.0.0.1:3000 VITE_STRICT_API_PROXY=1 vite --mode qvac",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:qvac:harness": "vitest run src/qvac-controls-harness.test.tsx src/proofs-angles-qvac.test.tsx src/proofs-traceability-qvac.test.tsx src/api/client-routing.test.ts src/vite.proxy-target.test.ts src/util/sandbox-reset-request-body.test.ts src/api/anchor-metadata.test.ts src/util/qvac-anchor-ui.test.ts src/util/qvac-proof-summary-verification.test.ts src/proof-anchor-metadata-section.test.tsx src/proofs-overview-devnet-anchor.test.tsx",
+    "test:qvac:harness": "vitest run src/qvac-controls-harness.test.tsx src/proofs-angles-qvac.test.tsx src/proofs-traceability-qvac.test.tsx src/proofs-proofslist-qvac.test.tsx src/api/client-routing.test.ts src/vite.proxy-target.test.ts src/util/sandbox-reset-request-body.test.ts src/api/anchor-metadata.test.ts src/util/qvac-anchor-ui.test.ts src/util/qvac-proof-summary-verification.test.ts src/proof-anchor-metadata-section.test.tsx src/proofs-overview-devnet-anchor.test.tsx",
     "test:watch": "vitest"
   },
   "dependencies": {

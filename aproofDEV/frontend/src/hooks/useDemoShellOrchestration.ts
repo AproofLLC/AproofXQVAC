@@ -69,6 +69,30 @@ export function useDemoShellOrchestration(params: OrchestrationParams) {
   const paramsRef = useRef(params);
   paramsRef.current = params;
 
+  const primeProofsList = useCallback(
+    async (resolvedSubjectId: string) => {
+      try {
+        const limit = 100;
+        const offset = 0;
+        // React Query default staleTime is 15s; if the Proofs list query already exists and is "fresh"
+        // it can return cached (stale) rows even after a scenario ingests a new proof.
+        // Remove the exact list query first so the next fetch is guaranteed to hit the network.
+        qc.removeQueries({ queryKey: ["proofs", resolvedSubjectId, limit, offset] });
+        const data = await qc.fetchQuery({
+          queryKey: ["proofs", resolvedSubjectId, limit, offset],
+          queryFn: () => apiFetch<{ items: unknown[]; page: { total: number; limit: number; offset: number } }>(
+            `/subjects/${resolvedSubjectId}/proofs?limit=${limit}&offset=${offset}`,
+          ),
+          staleTime: 0,
+        });
+        qc.setQueryData(["proofs", resolvedSubjectId, limit, offset], data);
+      } catch {
+        // Non-fatal: the Proofs tab will refetch on mount; this only prevents stale list after runtime upgrade.
+      }
+    },
+    [qc],
+  );
+
   const recordResolvedOutcome = useCallback(
     async (resolvedSubjectId: string, kind: DemoLastActionKind) => {
       const cb = paramsRef.current.onDemoScenarioResolved;
@@ -115,6 +139,8 @@ export function useDemoShellOrchestration(params: OrchestrationParams) {
               : "Refreshing traceability…",
         );
         await refetchSubjectScopedQueries(qc, resolved);
+        // Runtime Upgrade lands on Traceability; ensure Proofs list is also primed so it shows v1+v2 immediately.
+        await primeProofsList(resolved);
         const tab =
           kind === "clean_proof" ? "proofs" : kind === "failure" ? "failures" : "traceability";
         setActiveTab(tab);
@@ -168,6 +194,9 @@ export function useDemoShellOrchestration(params: OrchestrationParams) {
               : "Refreshing traceability…",
         );
         await refetchSubjectScopedQueries(qc, resolved);
+        // Critical for QVAC: Proofs tab may be unvisited/unmounted when Runtime Upgrade finishes (landing on Traceability).
+        // If the Proofs list query was never created, refetchQueries() cannot populate it; prime it explicitly.
+        await primeProofsList(resolved);
         const tab =
           kind === "clean_proof" ? "proofs" : kind === "failure" ? "failures" : "traceability";
         setActiveTab(tab);
@@ -189,7 +218,7 @@ export function useDemoShellOrchestration(params: OrchestrationParams) {
         setOrchestrationHint(null);
       }
     },
-    [qc, reset, recordResolvedOutcome, ensureSession],
+    [qc, reset, recordResolvedOutcome, ensureSession, primeProofsList],
   );
 
   const runResetDemo = useCallback(async () => {

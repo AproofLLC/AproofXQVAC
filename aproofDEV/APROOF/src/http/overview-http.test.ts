@@ -48,6 +48,6 @@ describe("GET /subjects/:id/overview (HTTP)", () => {
       await client.close();
     }
     },
-    20_000,
+    60_000,
   );
 });

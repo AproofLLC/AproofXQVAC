@@ -1,22 +1,25 @@
-# Documentation — AProof × QVAC Demo
+# Documentation — AProof × QVAC Demo Harness
 
-This monorepo is the **QVAC-only deterministic verification demo**. Start here:
+Public documentation for the **demonstration harness** only. This is **not** internal enterprise architecture.
 
 | Doc | Contents |
 |-----|----------|
-| **[QVAC-DEMO.md](./QVAC-DEMO.md)** | QVAC sandbox identity, three controls, determinism |
-| **[QVAC-HARNESS.md](./QVAC-HARNESS.md)** | Verification scripts, tests, unified dev stack |
-| **[QVAC-ANCHORING.md](./QVAC-ANCHORING.md)** | Optional Solana Devnet vs proof validity |
+| **[QVAC-DEMO.md](./QVAC-DEMO.md)** | Sandbox identity, controls, scenarios (clean / failure / runtime upgrade) |
+| **[QVAC-ANGLES.md](./QVAC-ANGLES.md)** | Seven angles, pass/fail, localization |
+| **[QVAC-HARNESS.md](./QVAC-HARNESS.md)** | Verification scripts, tests, unified stack |
+| **[QVAC-ANCHORING.md](./QVAC-ANCHORING.md)** | Sandbox vs Solana devnet; proof validity vs anchor |
+| **[ARCHITECTURE.md](./ARCHITECTURE.md)** | High-level public architecture diagram |
+| **[PUBLIC-RELEASE.md](./PUBLIC-RELEASE.md)** | Public vs private boundary, hygiene |
 
-Root **`README.md`** — full quick start, environment table, and positioning.
+Root **`README.md`** — title, quickstart, positioning.
 
 ## Legacy / supplementary
 
-- **[QVAC-SANDBOX-DEMO.md](./QVAC-SANDBOX-DEMO.md)** — detailed QVAC sandbox notes (superseded in structure by **QVAC-DEMO.md**; kept for deep links).  
-- **[SANDBOX-EXPLORER-NOTES.md](./SANDBOX-EXPLORER-NOTES.md)** — legacy printable checklist; generic “sandbox explorer” wording; QVAC demo is the supported product path.  
+- **[QVAC-SANDBOX-DEMO.md](./QVAC-SANDBOX-DEMO.md)** — older deep dive (prefer **QVAC-DEMO.md**).  
+- **[SANDBOX-EXPLORER-NOTES.md](./SANDBOX-EXPLORER-NOTES.md)** — generic sandbox checklist; QVAC path is primary.  
 
 ## Other
 
-- **Proof system** — seven angles, reads via API: see **`APROOF/docs/`** for protocol-heavy reference (unchanged engine semantics).  
-- **Deployment** — **`DEPLOYMENT.md`** (production topology; not the local QVAC demo flow).  
-- **Reports** — **`reports/INTEGRATION-REPORT.md`**.  
+- **[DEPLOYMENT.md](./DEPLOYMENT.md)** — optional container / reverse-proxy notes for **demo-style** deployments — **not** a production runbook.  
+- **`reports/INTEGRATION-REPORT.md`** — integration notes; harness-level only.  
+- **Engine protocol detail** — see **`APROOF/docs/`** where present (public-safe subsets only).  

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * QVAC local demo stack: backend `dev:qvac` → health wait → frontend `dev:qvac` → proxy checks.
+ * Default QVAC dev stack: backend `dev:qvac` (Solana devnet anchoring) → health wait → frontend `dev:qvac` → proxy checks.
  * Prefer this over starting API or Vite alone so the browser always goes through the Vite proxy with matching env.
+ * Mock/sandbox-only: use `cd APROOF && npm run dev:qvac:local` or set env before this script.
  */
 /* eslint-disable no-console */
 
@@ -16,6 +17,10 @@ import {
   APP_PROOFS_URL,
   resolveBackendPort,
 } from "./stack-health.mjs";
+
+if (!process.env.SOLANA_RPC_URL?.trim()) {
+  process.env.SOLANA_RPC_URL = "https://api.devnet.solana.com";
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, "..");
@@ -64,15 +69,10 @@ function onFatal(message, hint) {
 async function main() {
   const apiPort = resolveBackendPort(process.env);
   console.log(
-    `\n  QVAC demo stack — backend dev:qvac :${apiPort} + frontend dev:qvac (Vite :5173, proxy only in browser).\n`,
+    `\n  QVAC dev stack — backend dev:qvac (devnet anchor) :${apiPort} + frontend dev:qvac (Vite :5173, proxy only in browser).\n`,
   );
 
-  apiChild = spawnNpmScript(aproofDir, "dev:qvac", "api", {
-    /** Explicit local sandbox demo — overrides inherited `.env` devnet vars. */
-    APROOF_QVAC_DEMO_MODE: "local",
-    ANCHOR_MODE: "mock",
-    APROOF_REQUIRE_DEVNET_FOR_DEMO: "0",
-  });
+  apiChild = spawnNpmScript(aproofDir, "dev:qvac", "api");
   apiChild.on("exit", (code, signal) => {
     if (ready) {
       console.error(`\n[qvac:stack] API process ended (${signal || `code ${code}`}). Stopping UI…`);
@@ -127,7 +127,7 @@ async function main() {
   ready = true;
   console.log(`\n  QVAC app ready at: ${APP_PROOFS_URL}`);
   console.log(
-    "  Anchoring: local sandbox only (APROOF_QVAC_DEMO_MODE=local, ANCHOR_MODE=mock). Solana devnet chain: npm run qvac:harness:devnet.",
+    "  Anchoring: Solana devnet (APROOF_QVAC_DEMO_MODE=devnet, ANCHOR_MODE=solana-devnet). Local sandbox only: npm run dev:qvac:local in APROOF/.",
   );
   console.log("  Stop: Ctrl+C here, or: npm run stop:stack\n");
 

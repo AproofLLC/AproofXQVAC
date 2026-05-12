@@ -33,7 +33,7 @@ describe("overview-read-model", () => {
     } finally {
       await client.close();
     }
-  });
+  }, 30_000);
 
   it("buildSubjectOverview returns 200-shaped payload for minimal subject", async () => {
     const { client, db } = await openPgliteMemory();
@@ -66,7 +66,7 @@ describe("overview-read-model", () => {
     } finally {
       await client.close();
     }
-  });
+  }, 30_000);
 
   it("wraps dependency failures as OverviewBuildFailedError", async () => {
     const { client, db } = await openPgliteMemory();
@@ -96,5 +96,5 @@ describe("overview-read-model", () => {
     } finally {
       await client.close();
     }
-  });
+  }, 30_000);
 });

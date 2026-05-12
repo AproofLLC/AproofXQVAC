@@ -6,7 +6,7 @@ Scripts enforce **typecheck**, **QVAC-focused tests**, **builds**, and **cross-p
 
 | Script | Purpose |
 |--------|---------|
-| `npm run qvac:harness:verify` | Full QVAC gate: package script checks, APROOF + frontend typecheck, `test:qvac:harness` in both packages, builds, append to `LOGS.md`, informational `anchor:devnet:diagnose` |
+| `npm run qvac:harness:verify` | Full QVAC gate: package script checks, APROOF + frontend typecheck, `test:qvac:harness` in both packages, builds, append to **`LOGS.local.md`** (gitignored), informational `anchor:devnet:diagnose` |
 | `npm run verify:qvac:harness` | Same as `qvac:harness:verify` (alias via `qvac-final-harness-check.mjs`) |
 | `npm run harness:repo` | `stop:stack` → `npm run verify` (backend `verify:all`, frontend test/build, `integrity`) → `qvac:harness:verify` |
 | `npm run integrity` | Rail SSOT, sandbox template list parity (frontend ↔ APROOF src ↔ optional `dist`), demo-curated ⊆ backend |

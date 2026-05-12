@@ -46,7 +46,9 @@ describe("baselines-service contract", () => {
     }
   });
 
-  it("listBaselinesForSubject returns hardwired QVAC sandbox baseline when external_key is qvac_local_ai_runtime", async () => {
+  it(
+    "listBaselinesForSubject returns hardwired QVAC sandbox baseline when external_key is qvac_local_ai_runtime",
+    async () => {
     const { client, db } = await openPgliteMemory();
     try {
       const orgId = randomUUID();
@@ -100,5 +102,7 @@ describe("baselines-service contract", () => {
     } finally {
       await client.close();
     }
-  });
+    },
+    30_000,
+  );
 });

@@ -65,7 +65,14 @@ function extractTemplatesFromDistJs(relPath) {
   const m = s.match(/export const SANDBOX_SCENARIO_TEMPLATES = \[([\s\S]*?)\]/);
   if (!m) return null;
   const body = m[1].replace(/\/\*[\s\S]*?\*\//g, "");
-  const qvacM = s.match(/export const QVAC_SANDBOX_TEMPLATE = "([^"]+)"/);
+  let qvacM = s.match(/export const QVAC_SANDBOX_TEMPLATE = "([^"]+)"/);
+  if (!qvacM && /\bQVAC_SANDBOX_TEMPLATE\b/.test(body)) {
+    const qvacDist = path.join(root, "APROOF/dist/qvac/qvac-sandbox-constants.js");
+    if (existsSync(qvacDist)) {
+      const qvacS = readFileSync(qvacDist, "utf8");
+      qvacM = qvacS.match(/export const QVAC_SANDBOX_TEMPLATE = "([^"]+)"/);
+    }
+  }
   const qvacId = qvacM ? qvacM[1] : null;
   const out = [];
   const tokenRe = /"([^"]+)"|\bQVAC_SANDBOX_TEMPLATE\b/g;

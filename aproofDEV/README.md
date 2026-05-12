@@ -1,202 +1,171 @@
-# AProof × QVAC Demo
+# AProof × QVAC Demo Harness
 
-**AProof × QVAC Deterministic Verification Demo** — this repository is a **QVAC-focused** workspace. AProof verifies whether a **QVAC local-first AI runtime** actually remained **local**, **sovereign**, and **policy compliant**, then produces **deterministic proofs** through the same seven-angle engine used in production (hashing, canonicalization, and anchoring infrastructure are unchanged).
+**This repository contains the public QVAC demonstration harness and deterministic verification demo pipeline only.**
 
-This demo shows:
-
-- **Deterministic proof generation** — stable digests and evaluation through the normal pipeline  
-- **Seven-angle integrity evaluation** — policy through cross-system integrity  
-- **Local-first runtime verification** — on-device, local execution posture  
-- **Sovereignty violation detection** — intentional failure path with explicit engine copy  
-- **Optional Solana proof anchoring** — chain attestation separate from proof validity  
+It is **not** the full production AProof engine, enterprise orchestration stack, or private governance infrastructure. Production engine internals, deployment systems, and proprietary coordination tooling are **intentionally out of scope** for this tree.
 
 ---
 
-## What QVAC is
+## What it does
 
-QVAC is a **local-first AI runtime** posture:
+**AProof** (in this harness) verifies whether a **QVAC local-first AI runtime** remained compliant with **deterministic runtime governance** policies for a guided demo: canonical event ingest, seven-angle evaluation, proof digests, optional chain attestation, and traceable lineage.
 
-- Inference runs **on-device** (or in a local sandbox runtime), not routed through a hosted model API as the primary path  
-- **No cloud dependency** is required for the demo’s clean path  
-- **No external AI gateway** is assumed for local-first verification  
+**In short:** AProof verifies whether **the QVAC runtime actually remained local-first** (and satisfied the other governance angles in scope) for the events recorded in this demo.
 
-The UI and docs here describe that model in product language; the backend uses real **`@qvac/sdk`** / **`@qvac/llm-llamacpp`** dependencies.
+The demo proves, end to end:
+
+- **QVAC integration** — real `@qvac/sdk` and `@qvac/llm-llamacpp` usage; local / on-device inference path for the clean scenario; **no cloud AI dependency** required for the default happy path.
+- **Deterministic verification** — stable hashing and replay-oriented checks in the **public** pipeline shipped here.
+- **Runtime compliance** — policy, identity, operations, model identity, retrieval, determinism, and cross-system angles (see below).
+- **Lineage and provenance** — event versioning, continuity across replay, and proof traceability in the UI and API.
 
 ---
 
-## What AProof does
+## Why QVAC
 
-- **Evaluates runtime behavior** against baselines and policy tags derived from ingest (including QVAC scalars)  
-- **Verifies sovereignty / integrity** across seven angles where applicable  
-- **Produces deterministic proofs** — canonicalization and hashing are not demo shortcuts  
-- **Separates proof validity from anchor status** — a conformant proof can show `not_anchored` or anchor errors when Devnet RPC/funding fails  
+**QVAC** provides the **sovereign local AI runtime** posture. This harness uses AProof to show deterministic verification of:
+
+- **Local execution** and runtime provenance fields  
+- **Lineage continuity** (e.g. version progression on the same logical artifact)  
+- **Sovereignty / local-first constraints** in the failure scenario  
+- **Deterministic replay safety** where applicable in the demo baseline  
+
+---
+
+## QVAC capabilities used (explicit)
+
+| Capability | Role in this repo |
+|------------|-------------------|
+| **`@qvac/sdk`** | QVAC integration surface used by the demo API |
+| **`@qvac/llm-llamacpp`** | Local LLM inference for the clean / upgrade paths |
+| **Local-first flow** | Primary demo path avoids hosted model APIs |
 
 ---
 
 ## Demo scenarios
 
-1. **Clean local-first inference** — **Run Clean Proof** (`qvac_sandbox_demo` + `clean_proof`): expect a **conformant** outcome through the normal pipeline.  
-2. **Sovereignty violation** — **Run Failure Proof** (`failure_proof`): expect violated/flagged proof and failure detail (e.g. sovereignty violation copy from the engine).  
-3. **Reset / replay-safe state** — **Reset Demo** (`prepare_only`): clears demo event/proof/failure counts for the sandbox workspace so you can re-run scenarios cleanly.  
+| Scenario | Control | What it demonstrates |
+|----------|---------|----------------------|
+| **Clean Proof** | Run **Clean Proof** | Conformant path: local inference, governance tags held, seven-angle evaluation produces a **conformant** proof snapshot for the sandbox template. |
+| **Failure Proof** | Run **Failure Proof** | Intentional **sovereignty / local-first violation** — expect non-conformant outcomes and visible failure localization (reason codes, failure intelligence in the UI). |
+| **Runtime Upgrade** | Run **Runtime Upgrade** (where exposed) | Lineage-friendly change: deterministic handling of **version bump** / runtime metadata shift while preserving traceability (`event_version`, lineage fields in API payloads). |
+
+**Why lineage matters:** proofs attach to **events** in a versioned lineage; judges can see **v1 → v2** style progression and the same subject/artifact identity across replays.
+
+**Why deterministic verification matters:** digests and angle outcomes are reproducible from the **declared** inputs and baselines in the harness — not hand-waved UI-only states.
+
+Angle-by-angle behavior and compared fields are documented in **`docs/QVAC-ANGLES.md`**.
 
 ---
 
-## Seven-angle model
+## Seven deterministic angles
 
-Briefly, the **seven integrity angles** evaluated by the engine include:
+The demo evaluates these **governance angles** (names match API `product_proof.angles[].angle`):
 
-| Angle | Role (summary) |
-|--------|----------------|
-| `policy_integrity` | Policy tags and required rules (e.g. local-first / sovereignty tags for QVAC) |
-| `identity_access_integrity` | Who/what accessed runtime and credentials scope |
-| `operational_integrity` | Runtime availability, completion, error posture |
-| `model_identity_integrity` | Model/runtime identity and execution target |
-| `retrieval_integrity` | Retrieval locality vs remote/vector dependencies |
-| `deterministic_integrity` | Stable canonical event and hash inputs |
-| `cross_system_integrity` | External/cloud dependencies and egress |
+| Angle | Summary |
+|-------|---------|
+| `policy_integrity` | Policy tags and contract expectations (incl. QVAC local-first / sovereignty tags). |
+| `identity_access_integrity` | Caller / environment / access context vs baseline. |
+| `operational_integrity` | Operational coherence (completion, health signals, ordering). |
+| `model_identity_integrity` | Model / engine identity vs expected definition. |
+| `retrieval_integrity` | Retrieval / tool locality vs remote dependencies where in scope. |
+| `deterministic_integrity` | Canonical inputs and hash-stable fields for replay. |
+| `cross_system_integrity` | Cross-system references and egress posture vs baseline. |
 
-The QVAC sandbox uses a **hardwired seven-angle sandbox baseline** for demo clarity (`qvac_local_first_sandbox_baseline`); outcomes still flow through the **normal proof pipeline** — there is no parallel “demo-only” pass/fail engine.
+See **`docs/QVAC-ANGLES.md`** for narrative copy, pass/fail semantics, and failure localization guidance.
 
 ---
 
-## Local demo startup
+## Anchoring (sandbox vs Solana devnet)
 
-Use the **Vite proxy** in the browser (`http://127.0.0.1:5173`); do not use the raw API origin for app flows (cookies and paths expect the proxy).
+This harness supports:
 
-**Backend** (from `APROOF/`):
+1. **Sandbox / simulated anchor** — `ANCHOR_MODE=mock` (or coordinator-local sandbox): batch identifiers and simulated Solana-flavored metadata for **demo only**; **not** mainnet or a production attestation network.
+2. **Solana devnet** — optional **memo-style** attestation: **`tx_signature`**, **`explorer_url`**, **`anchor_batch_id`**, root hash / **`proof_digest`** fields as surfaced in API and UI.
 
-```bash
-cd APROOF
-npm install
-npm run dev:qvac
-```
+**Important**
 
-`dev:qvac` sets stable demo defaults (e.g. PGlite, local QVAC demo mode, port **3000**). See **Environment** below.
+- **Proof validity** (conformant proof, digests, angles) is **orthogonal** to anchor success. A conformant proof may show `not_anchored` or `anchor_failed` if RPC or funding fails.
+- **Devnet** requires a **funded wallet** and a reachable **`SOLANA_RPC_URL`** (public RPC may rate-limit).
 
-**Frontend** (from `frontend/`):
+Details: **`docs/QVAC-ANCHORING.md`**.
 
-```bash
-cd frontend
-npm install
-npm run dev:qvac
-```
+---
 
-**Unified stack** (repository root — the directory that contains `APROOF/` and `frontend/`):
+## Public architecture (high level)
+
+**Browser (Vite)** → **HTTP API (Fastify)** → **deterministic verification pipeline** (event → proof units) → **optional anchor coordinator** → **Solana devnet** (when configured).
+
+No claim of mainnet anchoring, external audit, or enterprise certification is made by this repository. See **`docs/ARCHITECTURE.md`** for a diagram and safe boundaries.
+
+---
+
+## Quickstart (judges / hackathon)
+
+From the repository root (`aproofDEV/` — the folder that contains `APROOF/` and `frontend/`):
 
 ```bash
 npm install
 npm run qvac:harness:dev
 ```
 
-Waits for backend `/health`, then starts the frontend with the correct proxy target (same checks as the generic `dev:stack` pattern, but for QVAC `dev:qvac`).
+In a **second** terminal, optional checks:
 
-**Verification** (full repo gate — stops dev ports, runs backend `verify:all`, frontend tests/build, integrity, then QVAC harness):
+```bash
+npm run integrity
+npm run qvac:harness:verify
+```
+
+- Use the **Vite** URL (**`http://127.0.0.1:5173`**) in the browser; the app expects the **proxy** for cookies and paths (do not drive full flows against raw `:3000` in the browser).
+- **Stop** listeners: `npm run stop:stack`.
+
+**Full gate** (typecheck, tests, builds, integrity — long-running):
 
 ```bash
 npm run harness:repo
 ```
 
-**QVAC harness only** (typecheck, QVAC tests, builds, diagnose logging):
-
-```bash
-npm run qvac:harness:verify
-```
-
-**Integrity / template parity** (no network):
-
-```bash
-npm run integrity
-```
-
-**Stop local listeners:**
-
-```bash
-npm run stop:stack
-```
+**Per-package install** (if you skip root `npm install`): `npm install --prefix APROOF && npm install --prefix frontend`.
 
 ---
 
-## Environment (QVAC demo)
+## Environment
 
-**Backend** — two supported profiles:
+Copy **`APROOF/.env.example`** → **`APROOF/.env.local`** (or `.env`) and **`frontend/.env.example`** as needed. **Never commit** real secrets.
 
-### A — Local QVAC demo (default)
+Root **`.env.example`** lists cross-cutting placeholders only.
 
-| Variable | Expected |
-|----------|----------|
-| `APROOF_PORT` | `3000` (or your choice) |
-| `APROOF_DB_MODE` | `pglite` |
-| `APROOF_QVAC_DEMO_MODE` | `local` (or unset → local) |
-
-Fast proofs and **sandbox / local demo** anchor batches only. No Solana RPC is called for anchoring, even if `ANCHOR_MODE=solana-devnet` is set in `.env`.
-
-`npm run dev:qvac` sets **`APROOF_QVAC_DEMO_MODE=local`** and related defaults (see `APROOF/package.json`).
-
-### B — Real Solana devnet QVAC demo
-
-| Variable | Expected |
-|----------|----------|
-| `APROOF_QVAC_DEMO_MODE` | **`devnet`** |
-| `ANCHOR_MODE` | **`solana-devnet`** |
-| `SOLANA_CLUSTER` | **`devnet`** |
-| `SOLANA_RPC_URL` | Reliable devnet RPC URL |
-| `SOLANA_KEYPAIR_PATH` | Signer keypair JSON (or enable autocreate — see `APROOF/.env.example`) |
-| `SOLANA_AUTO_AIRDROP_DEVNET` | `true` optional — attempts airdrop when balance is low |
-
-On startup, the API runs **devnet readiness** checks (wallet, balance, optional airdrop). If the wallet cannot be funded, the process exits with an explicit error — it does not claim anchoring works.
-
-**Preflight:** from repo root or `APROOF/`:
-
-```bash
-npm run qvac:devnet:ready
-```
-
-Prints wallet, balance, env validation, and **`READY_FOR_DEVNET_ANCHOR=true|false`**. Add `QVAC_DEVNET_READY_SUBMIT_MEMO=1` to optionally send one memo smoke transaction.
-
-**Frontend** — `npm run dev:qvac` / `.env.qvac`:
-
-| Variable | Expected |
-|----------|----------|
-| `VITE_API_PROXY_TARGET` | `http://127.0.0.1:3000` |
-| `VITE_STRICT_API_PROXY` | `1` |
+| Profile | Command | Anchoring |
+|---------|---------|-----------|
+| **Devnet-default backend** | `cd APROOF && npm run dev:qvac` | `solana-devnet` with public RPC defaults in script; startup readiness for devnet |
+| **Sandbox-only backend** | `cd APROOF && npm run dev:qvac:local` | Mock / local sandbox coordinator |
+| **Unified stack** | `npm run qvac:harness:dev` or `npm run dev:stack` | See script env (dev stack is devnet-profiled) |
 
 ---
 
-## Devnet anchoring
+## Documentation index
 
-- **Proof generation** (digests, seven-angle outcomes) **works independently** from whether a Devnet memo transaction lands.  
-- **Public Solana Devnet RPC** may **429** or throttle; airdrops can fail — that affects **anchoring**, not whether the proof was computed correctly in the app.  
-- **Anchor failure does not invalidate proofs** — you may see `not_anchored`, `anchor_failed`, or similar on the snapshot while proof status remains **conformant** for a clean run.  
-
-Exact product wording when funding/RPC blocks submission:
-
-**“Solana devnet funding/RPC unavailable. Proof generated and hashed; transaction not submitted.”**
-
-**QVAC devnet preflight:** `npm run qvac:devnet:ready`. Broader context: **`docs/QVAC-ANCHORING.md`**, **`docs/QVAC-DEMO.md`**, **`docs/QVAC-HARNESS.md`**.
-
----
-
-## Repository layout
-
-| Path | Role |
-|------|------|
-| `APROOF/` | Fastify API, proof pipeline, PGlite/Postgres, Vitest, QVAC integration |
-| `frontend/` | Vite + React QVAC demo UI |
-| `docs/` | QVAC demo, harness, anchoring docs |
-| `scripts/` | Stack orchestration, integrity, QVAC harness |
+| Doc | Purpose |
+|-----|---------|
+| **`docs/QVAC-DEMO.md`** | Demo identity, controls, scenarios |
+| **`docs/QVAC-ANGLES.md`** | Seven angles, baselines, outcomes |
+| **`docs/QVAC-ANCHORING.md`** | Sandbox vs devnet, proof vs anchor |
+| **`docs/QVAC-HARNESS.md`** | Tests and verification commands |
+| **`docs/ARCHITECTURE.md`** | High-level architecture (public-safe) |
+| **`docs/PUBLIC-RELEASE.md`** | What belongs in public vs private |
+| **`PUBLIC_RELEASE_CHECKLIST.md`** | Safe publishing checklist |
 
 ---
 
-## Documentation
+## Public boundary (read this before forking)
 
-- **`docs/QVAC-DEMO.md`** — how the QVAC sandbox demo works end-to-end  
-- **`docs/QVAC-HARNESS.md`** — harness scripts and verification commands  
-- **`docs/QVAC-ANCHORING.md`** — Devnet anchoring vs proof validity  
+- **Included:** QVAC demo harness, deterministic verification **as shipped**, optional Solana devnet smoke, UI + API for judges, integrity and QVAC-focused tests.
+- **Excluded:** Full production AProof engine source, enterprise orchestration, private policy automation, proprietary scoring, internal deployment playbooks, and non-public integrations. If you need those, contact the project owners under a separate agreement.
 
-Legacy / supplementary: **`docs/QVAC-SANDBOX-DEMO.md`**, **`docs/SANDBOX-EXPLORER-NOTES.md`** (marked legacy where generic sandbox wording remains).
+This repository must **not** be mistaken for a **production** or **mainnet** deployment. Sandbox anchorage is labeled **sandbox**. Devnet is **testnet-class** infrastructure.
 
 ---
 
-## License / security
+## License / hygiene
 
-Do not commit **`.env`**, keypairs, or secrets. Use **`APROOF/.env.example`** as a template. For reviewer bundles, use **`npm run release:pack`** from the repository root (see script output for hygiene rules).
+Do not commit **`.env`**, **keypairs**, **tokens**, or **`LOGS.local.md`** output from harness runs. Use **`.env.example`** files only as templates. For bundle hygiene, see **`npm run release:preflight`** / **`release:pack`** in `package.json`.

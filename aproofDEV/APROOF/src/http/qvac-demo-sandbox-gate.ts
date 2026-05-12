@@ -70,7 +70,9 @@ type SandboxDevnetGateSpec =
   | { kind: "demo-state"; organizationId: string; environmentId: string };
 
 /**
- * When APROOF_QVAC_DEMO_MODE=local, QVAC-only sandbox traffic skips the devnet guard so demos work without live RPC.
+ * When APROOF_QVAC_DEMO_MODE=local and ANCHOR_MODE is not devnet, QVAC-only sandbox traffic can skip the
+ * legacy devnet guard so local demos work without live RPC. If ANCHOR_MODE=solana-devnet, startup/coordinator
+ * readiness and failure handling remain devnet-only: there is no sandbox success fallback.
  * When APROOF_QVAC_DEMO_MODE=devnet, all sandbox routes use the standard devnet guard if REQUIRE is on.
  */
 export async function assertSandboxDevnetGate(

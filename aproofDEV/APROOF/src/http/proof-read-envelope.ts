@@ -168,6 +168,7 @@ export function attachFrontendProofEnvelopeFields(envelope: Record<string, unkno
       explorer_url: pp.anchor_explorer_url ?? null,
       wallet_public_key: pp.anchor_wallet_public_key ?? null,
       confirmation_status: pp.anchor_confirmation_status ?? null,
+      on_chain_slot: pp.anchor_on_chain_slot ?? null,
       anchored_at: pp.anchor_timestamp ?? null,
       created_at: pp.created_at ?? null,
       error_message: pp.anchor_error_message ?? null,

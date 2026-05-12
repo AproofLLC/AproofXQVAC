@@ -54,7 +54,7 @@ export async function buildQvacDemoDiagnoseResponse(
 
   const anchorMode = resolveAnchorMode(process.env);
   const cluster = process.env.SOLANA_CLUSTER?.trim() || null;
-  const rpc_url_set = Boolean(process.env.SOLANA_RPC_URL?.trim());
+  const rpc_url_set = Boolean(process.env.SOLANA_RPC_URL?.trim() || process.env.SOLANA_DEVNET_RPC_URL?.trim());
   const wallet_path = process.env.SOLANA_KEYPAIR_PATH?.trim() || null;
 
   const devnet_required =
@@ -78,7 +78,7 @@ export async function buildQvacDemoDiagnoseResponse(
     }
   } else {
     diagnosisParts.push(
-      "Local QVAC demo: template qvac_sandbox_demo skips devnet gate; proofs generate with sandbox/mock anchoring unless ANCHOR_MODE=solana-devnet.",
+      "Local QVAC demo: template qvac_sandbox_demo uses sandbox/mock anchoring unless ANCHOR_MODE=solana-devnet; when ANCHOR_MODE=solana-devnet, real devnet anchoring wins.",
     );
     if (!session) {
       diagnosisParts.push("No aproof_session cookie: qvac_subject.exists is false until POST /sandbox/session.");

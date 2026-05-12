@@ -1,6 +1,8 @@
-# Deployment and operations (production-oriented)
+# Deployment and operations (demo / self-host reference)
 
-This document is **not** the local interactive workflow. For day-to-day manual testing, use **`npm run dev:stack`** from the repo root. For **CI**, see `.github/workflows/ci.yml`. For **verification**, use **`npm run verify`** from the repo root.
+> **Scope:** This document describes **demo-grade** deployment patterns (Docker example, reverse proxy, health checks). It is **not** an enterprise production runbook and does not document proprietary AProof operations infrastructure.
+
+For **local interactive** workflow, use **`npm run qvac:harness:dev`** or **`npm run dev:stack`** from the repo root. For **CI**, see `.github/workflows/ci.yml`. For **verification**, use **`npm run verify`** or **`npm run qvac:harness:verify`** from the repo root.
 
 ## Topology
 

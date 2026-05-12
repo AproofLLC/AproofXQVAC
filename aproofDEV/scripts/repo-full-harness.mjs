@@ -29,7 +29,7 @@ if (code !== 0) {
   process.exit(code);
 }
 
-code = run("QVAC harness (typecheck, QVAC tests, builds, LOGS)", ["run", "qvac:harness:verify"]);
+code = run("QVAC harness (typecheck, QVAC tests, builds, LOGS.local)", ["run", "qvac:harness:verify"]);
 if (code !== 0) {
   console.error("[repo-harness] qvac:harness:verify failed.");
   process.exit(code);

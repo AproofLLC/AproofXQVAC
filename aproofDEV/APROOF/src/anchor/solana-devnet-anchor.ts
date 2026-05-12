@@ -6,16 +6,15 @@ import {
   Keypair,
   LAMPORTS_PER_SOL,
   PublicKey,
-  SystemProgram,
   Transaction,
   TransactionInstruction,
+  sendAndConfirmTransaction,
 } from "@solana/web3.js";
 
 import { formatAnchorFailureForPersistence } from "./anchor-failure-format.js";
 import {
   SOLANA_RPC_RATE_LIMIT_USER_MESSAGE,
   displayMessageForAnchorFailureStep,
-  isRetryableSolanaRpcError,
   isSolanaRpcRateLimited,
 } from "./solana-rpc-errors.js";
 import { withRpcRetry } from "./solana-rpc-retry.js";
@@ -91,6 +90,7 @@ export type SolanaDevnetConfig = {
   cluster: string;
   keypairPath: string;
   keypairPathAbsolute: string;
+  walletSecret: string | null;
   explorerBaseUrl: string;
   autoCreateDevnetWallet: boolean;
   autoAirdropDevnet: boolean;
@@ -134,10 +134,10 @@ export function resolveAnchorMode(env: NodeJS.ProcessEnv = process.env): Resolve
 }
 
 export function resolveSolanaDevnetConfig(env: NodeJS.ProcessEnv = process.env): SolanaDevnetConfig {
-  const rawRpc = env.SOLANA_RPC_URL?.trim();
+  const rawRpc = env.SOLANA_RPC_URL?.trim() || env.SOLANA_DEVNET_RPC_URL?.trim();
   if (!rawRpc || rawRpc.length === 0) {
     throw new Error(
-      "SOLANA_CONFIG_INVALID: SOLANA_RPC_URL is required for Solana devnet anchoring (no implicit public cluster RPC fallback).",
+      "SOLANA_CONFIG_INVALID: SOLANA_RPC_URL is required for Solana devnet anchoring (or set SOLANA_DEVNET_RPC_URL; no implicit public cluster RPC fallback).",
     );
   }
   const rpcUrl = rawRpc;
@@ -168,9 +168,10 @@ export function resolveSolanaDevnetConfig(env: NodeJS.ProcessEnv = process.env):
       : defaultAirdropRounds;
   const keypairPath = env.SOLANA_KEYPAIR_PATH?.trim() || ".local/solana/anchor-devnet.json";
   const keypairPathAbsolute = path.resolve(process.cwd(), keypairPath);
+  const walletSecret = env.SOLANA_WALLET_SECRET?.trim() || null;
   const explorerBaseUrl = env.SOLANA_EXPLORER_BASE_URL?.trim() || "https://explorer.solana.com";
-  if (!autoCreateDevnetWallet && !existsSync(keypairPathAbsolute)) {
-    throw new Error("SOLANA_CONFIG_INVALID: SOLANA_KEYPAIR_PATH file does not exist.");
+  if (!walletSecret && !autoCreateDevnetWallet && !existsSync(keypairPathAbsolute)) {
+    throw new Error("SOLANA_CONFIG_INVALID: SOLANA_KEYPAIR_PATH file does not exist and SOLANA_WALLET_SECRET is unset.");
   }
   if (!Number.isFinite(airdropMaxRounds) || airdropMaxRounds <= 0) {
     throw new Error("SOLANA_CONFIG_INVALID: SOLANA_AIRDROP_MAX_ROUNDS must be a positive number.");
@@ -180,6 +181,7 @@ export function resolveSolanaDevnetConfig(env: NodeJS.ProcessEnv = process.env):
     cluster,
     keypairPath,
     keypairPathAbsolute,
+    walletSecret,
     explorerBaseUrl,
     autoCreateDevnetWallet,
     autoAirdropDevnet,
@@ -208,7 +210,27 @@ export async function loadAnchorKeypairFromPath(keypairPath: string): Promise<Ke
   return Keypair.fromSecretKey(Uint8Array.from(parsed as number[]));
 }
 
+export function loadAnchorKeypairFromSecret(secret: string): Keypair {
+  let bytes: number[] | null = null;
+  try {
+    const parsed = JSON.parse(secret) as unknown;
+    if (Array.isArray(parsed) && parsed.length === 64 && parsed.every((n) => Number.isInteger(n))) {
+      bytes = parsed as number[];
+    }
+  } catch {
+    const buf = Buffer.from(secret, "base64");
+    if (buf.length === 64) bytes = [...buf];
+  }
+  if (!bytes) {
+    throw new Error("SOLANA_CONFIG_INVALID: SOLANA_WALLET_SECRET must be a 64-byte JSON array or base64 secret key.");
+  }
+  return Keypair.fromSecretKey(Uint8Array.from(bytes));
+}
+
 export async function loadOrCreateAnchorKeypair(config: SolanaDevnetConfig): Promise<Keypair> {
+  if (config.walletSecret) {
+    return loadAnchorKeypairFromSecret(config.walletSecret);
+  }
   if (existsSync(config.keypairPathAbsolute)) {
     return loadAnchorKeypairFromPath(config.keypairPathAbsolute);
   }
@@ -359,57 +381,6 @@ function mapSendErrorToStep(err: unknown): string {
   return "send_transaction_failed";
 }
 
-async function confirmOrPending(params: {
-  connection: Connection;
-  signature: string;
-  blockhash: string;
-  lastValidBlockHeight: number;
-}): Promise<void> {
-  const { connection, signature, blockhash, lastValidBlockHeight } = params;
-  try {
-    await withRpcRetry(
-      () =>
-        connection.confirmTransaction(
-          {
-            signature,
-            blockhash,
-            lastValidBlockHeight,
-          },
-          "confirmed",
-        ),
-      { label: "confirmTransaction", maxAttempts: 3 },
-    );
-    return;
-  } catch (first) {
-    for (let i = 0; i < 5; i += 1) {
-      await sleep(800 + i * 350);
-      try {
-        const st = await withRpcRetry(
-          () => connection.getSignatureStatuses([signature], { searchTransactionHistory: true }),
-          { label: "getSignatureStatuses", maxAttempts: 3 },
-        );
-        const v = st.value[0];
-        if (v?.err) {
-          throw new SolanaAnchorRpcError(
-            "send_transaction_failed",
-            formatAnchorFailureForPersistence(
-              "send_transaction_failed",
-              "Solana devnet transaction was rejected or failed on-chain.",
-            ),
-          );
-        }
-        if (v?.confirmationStatus === "confirmed" || v?.confirmationStatus === "finalized") {
-          return;
-        }
-      } catch (e) {
-        if (e instanceof SolanaAnchorRpcError) throw e;
-        if (!isRetryableSolanaRpcError(e)) throw e;
-      }
-    }
-    throw first;
-  }
-}
-
 async function fetchOnChainSlot(connection: Connection, signature: string): Promise<string | null> {
   try {
     const tx = await withRpcRetry(
@@ -452,30 +423,23 @@ export async function submitSolanaDevnetMemo(params: {
     keys: [{ pubkey: keypair.publicKey, isSigner: true, isWritable: false }],
     data: memoData,
   });
-  const transaction = new Transaction().add(
-    SystemProgram.transfer({
-      fromPubkey: keypair.publicKey,
-      toPubkey: keypair.publicKey,
-      lamports: 0 * LAMPORTS_PER_SOL,
-    }),
-    memoInstruction,
-  );
+  const transaction = new Transaction().add(memoInstruction);
 
-  const { blockhash, lastValidBlockHeight } = await getLatestBlockhashCached(connection, params.config.rpcUrl);
+  const { blockhash } = await getLatestBlockhashCached(connection, params.config.rpcUrl);
   transaction.recentBlockhash = blockhash;
   transaction.feePayer = keypair.publicKey;
-  transaction.sign(keypair);
 
   let signature: string;
   try {
-    console.info(`[anchor] devnet memo: sending transaction… (${Date.now() - t0}ms since start)`);
+    console.info(`[anchor] devnet memo: sending and confirming transaction… (${Date.now() - t0}ms since start)`);
     signature = await withRpcRetry(
       () =>
-        connection.sendRawTransaction(transaction.serialize(), {
-          skipPreflight: false,
+        sendAndConfirmTransaction(connection, transaction, [keypair], {
+          commitment: "confirmed",
           maxRetries: 3,
+          skipPreflight: false,
         }),
-      { label: "sendRawTransaction", maxAttempts: 3 },
+      { label: "sendAndConfirmTransaction", maxAttempts: 3 },
     );
   } catch (e) {
     const step = mapSendErrorToStep(e);
@@ -487,21 +451,6 @@ export async function submitSolanaDevnetMemo(params: {
   invalidateDevnetAnchorCaches(params.config.rpcUrl);
 
   const explorerUrl = buildSolanaExplorerUrl(signature, params.config.explorerBaseUrl, params.config.cluster);
-
-  try {
-    await confirmOrPending({ connection, signature, blockhash, lastValidBlockHeight });
-  } catch (err) {
-    const slot = await fetchOnChainSlot(connection, signature).catch(() => null);
-    throw new SolanaAnchorConfirmationPendingError({
-      tx_signature: signature,
-      explorer_url: explorerUrl,
-      wallet_public_key: keypair.publicKey.toBase58(),
-      memo_payload: memoPayload,
-      anchored_at: new Date().toISOString(),
-      last_error_message: errText(err),
-      on_chain_slot: slot,
-    });
-  }
 
   const on_chain_slot = await fetchOnChainSlot(connection, signature);
   const confirmation_status = "confirmed";

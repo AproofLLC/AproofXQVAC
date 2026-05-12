@@ -12,6 +12,7 @@ export type CanonicalAnchorMetadata = {
   wallet_public_key: string | null;
   status: "pending" | "confirmed" | "failed" | "mocked" | "disabled" | "confirmation_pending";
   confirmation_status: string | null;
+  on_chain_slot: string | null;
   anchored_at: string | null;
   created_at: string | null;
   error_message: string | null;
@@ -100,7 +101,8 @@ export function normalizeAnchorMetadata(
         : anchor_mode === "disabled"
           ? "solana-sandbox"
           : "mock";
-  const cluster = realDevnet ? (asString(i.cluster) ?? "devnet") : null;
+  const isDevnetAttempt = anchor_mode === "solana-devnet" || rawNetwork === "solana-devnet";
+  const cluster = isDevnetAttempt ? (asString(i.cluster) ?? "devnet") : null;
   const explorer_url_raw = asString(i.explorer_url) ?? asString(i.anchor_explorer_url);
   const wallet_public_key_raw = asString(i.wallet_public_key) ?? asString(i.anchor_wallet_public_key);
   const explorer_url = realDevnet ? explorer_url_raw : null;
@@ -119,6 +121,7 @@ export function normalizeAnchorMetadata(
     wallet_public_key,
     status: deriveStatus(i, options),
     confirmation_status: asString(i.confirmation_status) ?? asString(i.anchor_confirmation_status),
+    on_chain_slot: asString(i.on_chain_slot) ?? asString(i.anchor_on_chain_slot),
     anchored_at,
     created_at: asString(i.created_at),
     error_message: asString(i.error_message) ?? asString(i.anchor_error_message),

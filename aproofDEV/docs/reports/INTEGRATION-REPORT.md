@@ -1,6 +1,8 @@
 # APROOF frontend ↔ proofs engine integration
 
-*(Archived from `frontend/` as part of repo layout hygiene; content unchanged.)*
+> **Note:** This report describes **public integration surfaces** for the demo harness (dev commands, proxy, API paths). It does **not** document proprietary production systems or internal-only services.
+
+*(Archived from `frontend/` as part of repo layout hygiene; narrative updated for public boundary.)*
 
 ## Run commands
 

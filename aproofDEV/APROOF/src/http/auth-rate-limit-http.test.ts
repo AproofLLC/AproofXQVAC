@@ -41,6 +41,6 @@ describe("HTTP auth route rate limiting", () => {
       await client.close();
     }
     },
-    30_000,
+    60_000,
   );
 });

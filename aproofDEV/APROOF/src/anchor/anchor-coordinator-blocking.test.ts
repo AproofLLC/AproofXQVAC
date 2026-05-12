@@ -11,6 +11,7 @@ describe("anchor coordinator blocking gates", () => {
     envSnap = {
       APROOF_ANCHOR_BLOCKING: process.env.APROOF_ANCHOR_BLOCKING,
       APROOF_QVAC_DEMO_MODE: process.env.APROOF_QVAC_DEMO_MODE,
+      ANCHOR_MODE: process.env.ANCHOR_MODE,
     };
   });
 
@@ -31,20 +32,52 @@ describe("anchor coordinator blocking gates", () => {
     expect(shouldAwaitSandboxIngestAnchorCoordinator()).toBe(true);
   });
 
-  it("sandbox ingest: unset defaults to non-blocking", () => {
+  it("sandbox ingest: unset defaults to non-blocking when not devnet", () => {
     delete process.env.APROOF_ANCHOR_BLOCKING;
+    delete process.env.ANCHOR_MODE;
+    delete process.env.APROOF_QVAC_DEMO_MODE;
     expect(shouldAwaitSandboxIngestAnchorCoordinator()).toBe(false);
+  });
+
+  it("sandbox ingest: solana-devnet + unset ANCHOR_BLOCKING => await", () => {
+    delete process.env.APROOF_ANCHOR_BLOCKING;
+    process.env.ANCHOR_MODE = "solana-devnet";
+    delete process.env.APROOF_QVAC_DEMO_MODE;
+    expect(shouldAwaitSandboxIngestAnchorCoordinator()).toBe(true);
+  });
+
+  it("sandbox ingest: QVAC demo devnet + unset ANCHOR_BLOCKING => await", () => {
+    delete process.env.APROOF_ANCHOR_BLOCKING;
+    process.env.APROOF_QVAC_DEMO_MODE = "devnet";
+    delete process.env.ANCHOR_MODE;
+    expect(shouldAwaitSandboxIngestAnchorCoordinator()).toBe(true);
   });
 
   it("POST /events: explicit QVAC local mode => non-blocking when ANCHOR_BLOCKING unset", () => {
     delete process.env.APROOF_ANCHOR_BLOCKING;
     process.env.APROOF_QVAC_DEMO_MODE = "local";
+    delete process.env.ANCHOR_MODE;
     expect(shouldAwaitPostEventsAnchorCoordinator()).toBe(false);
+  });
+
+  it("POST /events: QVAC demo devnet => blocking when ANCHOR_BLOCKING unset", () => {
+    delete process.env.APROOF_ANCHOR_BLOCKING;
+    process.env.APROOF_QVAC_DEMO_MODE = "devnet";
+    delete process.env.ANCHOR_MODE;
+    expect(shouldAwaitPostEventsAnchorCoordinator()).toBe(true);
+  });
+
+  it("POST /events: ANCHOR_MODE=solana-devnet => blocking when ANCHOR_BLOCKING unset", () => {
+    delete process.env.APROOF_ANCHOR_BLOCKING;
+    process.env.ANCHOR_MODE = "solana-devnet";
+    delete process.env.APROOF_QVAC_DEMO_MODE;
+    expect(shouldAwaitPostEventsAnchorCoordinator()).toBe(true);
   });
 
   it("POST /events: no QVAC demo env => blocking when ANCHOR_BLOCKING unset", () => {
     delete process.env.APROOF_ANCHOR_BLOCKING;
     delete process.env.APROOF_QVAC_DEMO_MODE;
+    delete process.env.ANCHOR_MODE;
     expect(shouldAwaitPostEventsAnchorCoordinator()).toBe(true);
   });
 

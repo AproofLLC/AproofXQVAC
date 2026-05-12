@@ -117,11 +117,6 @@ describe("sandbox anchor route", () => {
         .innerJoin(proofUnits, eq(proofUnits.proofId, anchorBatchItems.proofId))
         .where(eq(anchorBatchItems.batchId, b0!.id))
         .orderBy(asc(anchorBatchItems.ordinal));
-        })
-        .from(anchorBatchItems)
-        .innerJoin(proofUnits, eq(proofUnits.proofId, anchorBatchItems.proofId))
-        .where(eq(anchorBatchItems.batchId, b0!.id))
-        .orderBy(asc(anchorBatchItems.ordinal));
       const h2 = mvpAnchorBatchHashes(
         firstForBatch.map((u) =>
           proofDigest({
@@ -260,12 +255,12 @@ describe("sandbox anchor route", () => {
       const after = await db
         .select({ proofId: proofUnits.proofId, status: proofUnits.status, anchorState: proofUnits.anchorState })
         .from(proofUnits)
-      expect(String(b0!.errorMessage ?? "")).toMatch(/funding|wallet_funding|FAILED_STEP=wallet_funding/i);
+        .where(eq(proofUnits.subjectId, subjectId))
         .orderBy(asc(proofUnits.proofId));
       expect(after.map((u) => [u.proofId, u.status])).toEqual(unitsBefore.map((u) => [u.proofId, u.status]));
       expect(after.every((u) => u.anchorState === "failed")).toBe(true);
       const [b0] = await db.select().from(anchorBatches).orderBy(asc(anchorBatches.createdAt)).limit(1);
-      expect(String(b0!.errorMessage ?? "")).toMatch(/FUNDING|wallet_funding|FAILED_STEP=wallet_funding/);
+      expect(String(b0!.errorMessage ?? "")).toMatch(/funding|wallet_funding|FAILED_STEP=wallet_funding|FUNDING/i);
       expect(b0!.status).toBe("failed");
     } finally {
       process.env.ANCHOR_MODE = prev.ANCHOR_MODE;
@@ -342,6 +337,11 @@ describe("sandbox anchor route", () => {
       process.env.SOLANA_CLUSTER = prev.SOLANA_CLUSTER;
       process.env.SOLANA_AUTOCREATE_DEVNET_WALLET = prev.SOLANA_AUTOCREATE_DEVNET_WALLET;
       process.env.APROOF_QVAC_DEMO_MODE = prev.APROOF_QVAC_DEMO_MODE;
+      await client.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   it("APROOF_QVAC_DEMO_MODE=devnet with ANCHOR_MODE=mock fails QVAC sandbox batch as solana-devnet (no silent sandbox)", async () => {
     const prev = {
       ANCHOR_MODE: process.env.ANCHOR_MODE,
@@ -364,11 +364,6 @@ describe("sandbox anchor route", () => {
         railType: "system",
         externalKey: QVAC_SANDBOX_SUBJECT_EXTERNAL_KEY,
       });
-        organization_name: "Anchor Org",
-      });
-      if (!su.ok) throw new Error("signUp failed");
-      const { organization_id: orgId, environment_id: envId } = su;
-      const { subject_id: subjectId } = await createSubject(db, { organizationId: orgId, environmentId: envId, railType: "system" });
       const r = await processEvent(db, {
         organization_id: orgId,
         environment_id: envId,
@@ -388,7 +383,12 @@ describe("sandbox anchor route", () => {
       expect(String(b0!.errorMessage ?? "")).toMatch(/ANCHOR_MODE must be solana-devnet/);
     } finally {
       process.env.ANCHOR_MODE = prev.ANCHOR_MODE;
-  it("QVAC sandbox subject + local demo + ANCHOR_MODE=solana-devnet persists solana-sandbox batch (no devnet memo)", async () => {
+      process.env.APROOF_QVAC_DEMO_MODE = prev.APROOF_QVAC_DEMO_MODE;
+      await client.close();
+    }
+  }, 30_000);
+
+  it("QVAC sandbox subject + local demo + ANCHOR_MODE=solana-devnet submits devnet memo (mocked client)", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "aproof-coord-qvac-sbox-"));
     const kpPath = path.join(dir, "anchor-devnet.json");
     const kp = Keypair.generate();
@@ -408,10 +408,10 @@ describe("sandbox anchor route", () => {
     process.env.SOLANA_CLUSTER = "devnet";
     process.env.SOLANA_AUTOCREATE_DEVNET_WALLET = "false";
     vi.mocked(submitSolanaDevnetMemo).mockResolvedValue({
-      tx_signature: "sig_should_not_run",
+      tx_signature: "sig_qvac_local_demo_devnet",
       wallet_public_key: kp.publicKey.toBase58(),
       confirmation_status: "confirmed",
-      explorer_url: "https://explorer.solana.com/tx/sig_should_not_run?cluster=devnet",
+      explorer_url: "https://explorer.solana.com/tx/sig_qvac_local_demo_devnet?cluster=devnet",
       anchored_at: new Date().toISOString(),
       memo_payload: {},
       on_chain_slot: null,
@@ -442,10 +442,11 @@ describe("sandbox anchor route", () => {
       });
       if (!r.ok) throw new Error("processEvent failed");
       await runSandboxAnchorCoordinatorForSubject(db, { subjectId, organizationId: orgId, environmentId: envId });
-      expect(vi.mocked(submitSolanaDevnetMemo)).not.toHaveBeenCalled();
+      expect(vi.mocked(submitSolanaDevnetMemo)).toHaveBeenCalledTimes(1);
       const [b0] = await db.select().from(anchorBatches).orderBy(asc(anchorBatches.createdAt)).limit(1);
-      expect(b0!.chainName).toBe(SOLANA_SANDBOX_ROUTE);
-      expect(b0!.anchorMode).toBe("sandbox");
+      expect(b0!.chainName).toBe("solana-devnet");
+      expect(b0!.anchorMode).toBe("solana-devnet");
+      expect(b0!.txSignature).toBe("sig_qvac_local_demo_devnet");
       expect(b0!.proofCount).toBe(7);
       const items = await db
         .select({ c: count() })
@@ -464,7 +465,7 @@ describe("sandbox anchor route", () => {
     }
   }, 30_000);
 
-  it("QVAC sandbox subject + demo_mode=sandbox + ANCHOR_MODE=solana-devnet persists solana-sandbox batch (no devnet memo)", async () => {
+  it("QVAC sandbox subject + demo_mode=sandbox + ANCHOR_MODE=solana-devnet submits devnet memo (mocked client)", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "aproof-coord-qvac-sbox2-"));
     const kpPath = path.join(dir, "anchor-devnet.json");
     const kp = Keypair.generate();
@@ -484,10 +485,10 @@ describe("sandbox anchor route", () => {
     process.env.SOLANA_CLUSTER = "devnet";
     process.env.SOLANA_AUTOCREATE_DEVNET_WALLET = "false";
     vi.mocked(submitSolanaDevnetMemo).mockResolvedValue({
-      tx_signature: "sig_should_not_run",
+      tx_signature: "sig_qvac_sandbox_demo_devnet",
       wallet_public_key: kp.publicKey.toBase58(),
       confirmation_status: "confirmed",
-      explorer_url: "https://explorer.solana.com/tx/sig_should_not_run?cluster=devnet",
+      explorer_url: "https://explorer.solana.com/tx/sig_qvac_sandbox_demo_devnet?cluster=devnet",
       anchored_at: new Date().toISOString(),
       memo_payload: {},
       on_chain_slot: null,
@@ -518,10 +519,11 @@ describe("sandbox anchor route", () => {
       });
       if (!r.ok) throw new Error("processEvent failed");
       await runSandboxAnchorCoordinatorForSubject(db, { subjectId, organizationId: orgId, environmentId: envId });
-      expect(vi.mocked(submitSolanaDevnetMemo)).not.toHaveBeenCalled();
+      expect(vi.mocked(submitSolanaDevnetMemo)).toHaveBeenCalledTimes(1);
       const [b0] = await db.select().from(anchorBatches).orderBy(asc(anchorBatches.createdAt)).limit(1);
-      expect(b0!.chainName).toBe(SOLANA_SANDBOX_ROUTE);
-      expect(b0!.anchorMode).toBe("sandbox");
+      expect(b0!.chainName).toBe("solana-devnet");
+      expect(b0!.anchorMode).toBe("solana-devnet");
+      expect(b0!.txSignature).toBe("sig_qvac_sandbox_demo_devnet");
     } finally {
       process.env.ANCHOR_MODE = prev.ANCHOR_MODE;
       process.env.APROOF_QVAC_DEMO_MODE = prev.APROOF_QVAC_DEMO_MODE;
@@ -534,12 +536,7 @@ describe("sandbox anchor route", () => {
     }
   }, 30_000);
 
-  it("non-QVAC subject + local QVAC demo flag + ANCHOR_MODE=solana-devnet still submits devnet memo (mocked client)", async () => {
-      await client.close();
-    }
-  }, 30_000);
-
-  it("local QVAC demo + ANCHOR_MODE=solana-devnet submits devnet memo (mocked client)", async () => {
+  it("non-QVAC subject + local QVAC demo flag + ANCHOR_MODE=solana-devnet submits devnet memo (mocked client)", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "aproof-coord-local-devnet-"));
     const kpPath = path.join(dir, "anchor-devnet.json");
     const kp = Keypair.generate();
@@ -600,8 +597,13 @@ describe("sandbox anchor route", () => {
       process.env.SOLANA_KEYPAIR_PATH = prev.SOLANA_KEYPAIR_PATH;
       process.env.SOLANA_RPC_URL = prev.SOLANA_RPC_URL;
       process.env.SOLANA_CLUSTER = prev.SOLANA_CLUSTER;
+      process.env.SOLANA_AUTOCREATE_DEVNET_WALLET = prev.SOLANA_AUTOCREATE_DEVNET_WALLET;
+      await client.close();
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 
-  it("QVAC subject retried in local_sandbox after failed devnet batch reopens units (no second devnet memo)", async () => {
+  it("QVAC subject retried in local_sandbox after failed devnet batch reopens units (ANCHOR_MODE switched off devnet; no second devnet memo)", async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), "aproof-coord-qvac-reopen-"));
     const kpPath = path.join(dir, "anchor-devnet.json");
     const kp = Keypair.generate();
@@ -662,6 +664,7 @@ describe("sandbox anchor route", () => {
       expect(mid.every((u) => u.anchorState === "failed")).toBe(true);
 
       process.env.APROOF_QVAC_DEMO_MODE = "local";
+      process.env.ANCHOR_MODE = "mock";
       vi.mocked(submitSolanaDevnetMemo).mockClear();
       const second = await runSandboxAnchorCoordinatorForSubject(db, {
         subjectId,
@@ -686,11 +689,6 @@ describe("sandbox anchor route", () => {
       process.env.SOLANA_KEYPAIR_PATH = prev.SOLANA_KEYPAIR_PATH;
       process.env.SOLANA_RPC_URL = prev.SOLANA_RPC_URL;
       process.env.SOLANA_CLUSTER = prev.SOLANA_CLUSTER;
-      process.env.SOLANA_AUTOCREATE_DEVNET_WALLET = prev.SOLANA_AUTOCREATE_DEVNET_WALLET;
-      await client.close();
-      await rm(dir, { recursive: true, force: true });
-    }
-  }, 30_000);
       process.env.SOLANA_AUTOCREATE_DEVNET_WALLET = prev.SOLANA_AUTOCREATE_DEVNET_WALLET;
       await client.close();
       await rm(dir, { recursive: true, force: true });

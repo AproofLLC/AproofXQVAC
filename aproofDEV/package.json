@@ -2,8 +2,9 @@
   "name": "aproof-project",
   "private": true,
   "type": "module",
-  "description": "AProof × QVAC Demo — local-first AI verification, deterministic proofs, optional Solana anchoring. Packages: APROOF + frontend.",
+  "description": "AProof × QVAC Demo Harness — public deterministic verification demo for local-first QVAC integration (not the full production AProof engine).",
   "scripts": {
+    "install": "npm install --prefix APROOF && npm install --prefix frontend",
     "dev:stack": "node scripts/dev-stack-profile.mjs devnet",
     "dev:stack:devnet": "node scripts/dev-stack-profile.mjs devnet",
     "dev:check": "node scripts/dev-stack-check.mjs",

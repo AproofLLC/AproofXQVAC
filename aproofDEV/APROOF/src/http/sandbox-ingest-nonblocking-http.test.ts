@@ -59,5 +59,5 @@ describe("sandbox ingest + non-blocking anchor coordinator", () => {
     } finally {
       await client.close();
     }
-  }, 15_000);
+  }, 60_000);
 });

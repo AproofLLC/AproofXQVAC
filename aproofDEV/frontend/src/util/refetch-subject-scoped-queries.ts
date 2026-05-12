@@ -8,6 +8,9 @@ const PREFIX_KEYS = ["overview", "proofs", "events", "failures", "lineages"] as 
  */
 export async function refetchSubjectScopedQueries(qc: QueryClient, subjectId: string): Promise<void> {
   await qc.refetchQueries({
+    // Critical for QVAC demo: tab switches unmount queries (inactive). Runtime Upgrade needs Proofs list refreshed
+    // even if the Proofs tab is not currently active.
+    type: "all",
     predicate: (q) => {
       const k = q.queryKey;
       if (!Array.isArray(k) || k.length < 2) return false;

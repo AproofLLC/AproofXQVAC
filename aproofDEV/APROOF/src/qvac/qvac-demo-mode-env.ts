@@ -4,25 +4,24 @@ import { isQvacSandboxSubject, type QvacSandboxSubjectHints } from "./qvac-sandb
 export type QvacDemoMode = "local" | "devnet" | "sandbox";
 
 /**
- * QVAC integration / UI: which anchor *presentation* and QVAC demo transport policy apply.
+ * QVAC integration / UI: which anchor *presentation* and QVAC demo coordinator use for QVAC subjects.
  *
- * - `APROOF_QVAC_DEMO_MODE=devnet` → `solana_devnet` (real chain for the QVAC devnet demo).
- * - `local`, `sandbox`, unset, or any other non-devnet value → `local_sandbox` (no public RPC).
- *
- * `ANCHOR_MODE=solana-devnet` alone does not switch the QVAC demo to devnet; it only affects
- * non–QVAC-sandbox subjects via {@link resolveCoordinatorEffectiveAnchorMode}.
+ * - `ANCHOR_MODE=solana-devnet` → `solana_devnet` (real Solana devnet; QVAC sandbox subject included).
+ * - `APROOF_QVAC_DEMO_MODE=devnet` → `solana_devnet` (requires `ANCHOR_MODE=solana-devnet` at startup).
+ * - Otherwise → `local_sandbox` (simulated / PGlite-friendly sandbox anchoring).
  */
 export type EffectiveQvacAnchorMode = "local_sandbox" | "solana_devnet";
 
 export function resolveEffectiveQvacAnchorMode(env: NodeJS.ProcessEnv = process.env): EffectiveQvacAnchorMode {
+  if (resolveAnchorMode(env) === "solana-devnet") return "solana_devnet";
   const rawDemo = env.APROOF_QVAC_DEMO_MODE?.trim().toLowerCase();
   if (rawDemo === "devnet") return "solana_devnet";
   return "local_sandbox";
 }
 
 /**
- * Anchor coordinator: QVAC sandbox subjects follow {@link resolveEffectiveQvacAnchorMode} so the
- * default QVAC demo never depends on public devnet RPC. Other subjects still honor `ANCHOR_MODE`.
+ * Anchor coordinator: QVAC sandbox subjects honor {@link resolveEffectiveQvacAnchorMode} (includes
+ * `ANCHOR_MODE=solana-devnet`). Other subjects use `ANCHOR_MODE` only.
  */
 export function resolveCoordinatorEffectiveAnchorMode(
   subject: { externalKey: string | null; id: string; environmentId: string },
@@ -56,5 +55,5 @@ export function useRealSolanaDevnetForAnchoring(env: NodeJS.ProcessEnv = process
 }
 
 export const QVAC_LOCAL_DEMO_ANCHOR_USER_LOG =
-  "Default QVAC demo uses local_sandbox (solana-sandbox route) unless APROOF_QVAC_DEMO_MODE=devnet. " +
-  "Non-QVAC subjects may still use ANCHOR_MODE=solana-devnet for real chain writes.";
+  "QVAC uses local_sandbox unless ANCHOR_MODE=solana-devnet or APROOF_QVAC_DEMO_MODE=devnet (with solana-devnet at startup). " +
+  "Non-QVAC subjects follow ANCHOR_MODE the same way.";

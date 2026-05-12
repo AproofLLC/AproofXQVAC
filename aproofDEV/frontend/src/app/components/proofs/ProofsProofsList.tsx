@@ -21,6 +21,12 @@ import { useProofs } from "../../../hooks/useProofs";
 import { getDemoProofOutcomePresentation } from "../../../util/demo-proof-outcome";
 import { mergeProductAnglesDetailOrder } from "../../../util/angle-merge";
 import { computeProofSummaryVerificationCopy } from "../../../util/qvac-proof-summary-verification";
+import {
+  angleRuntimeCopy,
+  angleStatusIsConformant,
+  resolveRuntimeComplianceSummaryKind,
+  RUNTIME_COMPLIANCE_SYNTHESIS,
+} from "../../../util/qvac-runtime-compliance-copy";
 import { QuerySectionError } from "../QuerySectionError";
 import { Separator } from "../ui/separator";
 import { TableLoadingState } from "../ui/loading-state";
@@ -43,11 +49,12 @@ import {
   truthScalar,
 } from "./truth-display";
 
-/** List selection key for GET /proofs/:id — prefer primary `proof_id` (policy unit) over `event_id` so UI matches Traceability. */
-function proofIdFromListSummary(item: ProofListItem): string | null {
-  const sum = item.proof_list_summary;
-  const id = sum?.proof_id ?? sum?.event_id;
-  return typeof id === "string" && id.length > 0 ? id : null;
+/** List selection key for GET `/proofs/:id` — must be `proof_id` (never `event_id`). */
+function proofIdFromListItem(item: ProofListItem): string | null {
+  const fromSum = item.proof_list_summary?.proof_id;
+  if (typeof fromSum === "string" && fromSum.length > 0) return fromSum;
+  const fromPp = (item.product_proof as { proof_id?: unknown } | undefined | null)?.proof_id;
+  return typeof fromPp === "string" && fromPp.length > 0 ? fromPp : null;
 }
 
 function safeRecord(obj: unknown): Record<string, unknown> {
@@ -143,10 +150,10 @@ export function ProofsProofsList({
     } catch {
       pending = null;
     }
-    const first = proofIdFromListSummary(items[0]!);
+    const first = proofIdFromListItem(items[0]!);
     setSelectedProofId((prev) => {
-      if (pending && items.some((it) => proofIdFromListSummary(it) === pending)) return pending;
-      if (prev && items.some((it) => proofIdFromListSummary(it) === prev)) return prev;
+      if (pending && items.some((it) => proofIdFromListItem(it) === pending)) return pending;
+      if (prev && items.some((it) => proofIdFromListItem(it) === prev)) return prev;
       return first;
     });
   }, [items]);
@@ -224,15 +231,30 @@ export function ProofsProofsList({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {items.map((row, idx) => {
-                const id = proofIdFromListSummary(row);
+              {items.map((row) => {
+                const id = proofIdFromListItem(row);
                 const sum = row.proof_list_summary;
+                const ppList = safeRecord(row.product_proof) as unknown as {
+                  proof_id?: string;
+                  proof_status?: string;
+                  event_timestamp?: string;
+                  proof_summary?: string;
+                  flags_count?: number;
+                  anchor_status?: string;
+                  qvac_scenario_label?: string;
+                  qvac_scenario_summary?: string;
+                };
+                const keyProofId = id;
                 const selected = Boolean(id && selectedProofId === id);
                 const clickable = Boolean(id);
-                const ts = sum?.event_timestamp;
-                const statusVis = proofStatusPresentation(sum?.proof_status ?? null);
-                const summaryText = proofRowSummary(sum);
-                const qvacSummaryLines = sum?.qvac_scenario_label && sum?.qvac_scenario_summary;
+                const ts = sum?.event_timestamp ?? ppList.event_timestamp;
+                const statusVis = proofStatusPresentation((sum?.proof_status ?? ppList.proof_status) ?? null);
+                const summaryText =
+                  proofRowSummary(sum) ||
+                  (typeof ppList.proof_summary === "string" && ppList.proof_summary.trim() ? ppList.proof_summary : "");
+                const qvacScenarioLabel = sum?.qvac_scenario_label ?? ppList.qvac_scenario_label;
+                const qvacScenarioSummary = sum?.qvac_scenario_summary ?? ppList.qvac_scenario_summary;
+                const qvacSummaryLines = Boolean(qvacScenarioLabel && qvacScenarioSummary);
                 const demoPres =
                   demoMode && demoRail && sum
                     ? getDemoProofOutcomePresentation(demoRail, {
@@ -247,9 +269,11 @@ export function ProofsProofsList({
                         qvac_expected_lineage_behavior: sum.qvac_expected_lineage_behavior,
                       })
                     : null;
+                if (!keyProofId) return null;
+
                 return (
                   <TableRow
-                    key={sum?.proof_id ?? sum?.event_id ?? idx}
+                    key={keyProofId}
                     className={`transition-colors ${clickable ? "cursor-pointer" : "cursor-default opacity-80"} ${
                       selected ? "bg-accent" : clickable ? "hover:bg-accent/50" : ""
                     }`}
@@ -282,8 +306,8 @@ export function ProofsProofsList({
                     <TableCell className="text-xs align-top min-w-0 leading-snug text-muted-foreground whitespace-normal break-words">
                       {qvacSummaryLines ? (
                         <div className="space-y-1">
-                          <div className="font-medium text-foreground/95 break-words">{sum!.qvac_scenario_label}</div>
-                          <div className="break-words">{sum!.qvac_scenario_summary}</div>
+                          <div className="font-medium text-foreground/95 break-words">{qvacScenarioLabel}</div>
+                          <div className="break-words">{qvacScenarioSummary}</div>
                         </div>
                       ) : (
                         <div className="break-words">{summaryText || "—"}</div>
@@ -305,13 +329,13 @@ export function ProofsProofsList({
                       ) : null}
                     </TableCell>
                     <TableCell className="font-mono text-[11px] align-top min-w-0 whitespace-normal break-all">
-                      {truthScalar(sum?.proof_id)}
+                      {truthScalar(keyProofId)}
                     </TableCell>
                     <TableCell className="text-xs align-top whitespace-normal break-words">
-                      {truthScalar(sum?.anchor_status)}
+                      {truthScalar(sum?.anchor_status ?? ppList.anchor_status)}
                     </TableCell>
                     <TableCell className="text-xs font-mono align-top whitespace-normal tabular-nums">
-                      {truthScalar(sum?.flags_count)}
+                      {truthScalar(sum?.flags_count ?? ppList.flags_count)}
                     </TableCell>
                   </TableRow>
                 );
@@ -357,13 +381,21 @@ function ProofDetailBody({
   return (
     <>
       <div className="flex items-center justify-between gap-2 flex-wrap shrink-0">
-        <h2 className="text-sm font-medium">Proof detail</h2>
+        <div>
+          <h2 className="text-sm font-medium">Proof detail</h2>
+          <p className="text-[11px] text-muted-foreground mt-0.5 max-w-prose leading-snug">
+            Deterministic runtime compliance report — human-readable operational layer; raw engine fields are unchanged
+            below.
+          </p>
+        </div>
         <span className="text-xs font-mono text-muted-foreground">
           {pp ? truthScalar(pp.proof_status) : "No data"}
         </span>
       </div>
 
       <div className="space-y-6 p-4 sm:p-6 rounded-xl border border-border bg-card min-w-0 overflow-x-hidden">
+        <RuntimeComplianceIntroSection pp={pp} />
+        <Separator />
         <SummarySection pp={pp} />
         <Separator />
         <RuntimeUpgradeLineageSection pp={pp} />
@@ -384,9 +416,35 @@ function ProofDetailBody({
   );
 }
 
+function RuntimeComplianceIntroSection({ pp }: { pp: ProductProof | undefined }) {
+  if (!pp) {
+    return (
+      <section aria-label="Runtime compliance summary">
+        <div className="text-sm text-muted-foreground">No proof data for compliance summary.</div>
+      </section>
+    );
+  }
+  const kind = resolveRuntimeComplianceSummaryKind(pp);
+  const narrative = RUNTIME_COMPLIANCE_SYNTHESIS[kind];
+  return (
+    <section aria-label="Runtime compliance summary" className="space-y-2">
+      <h3 className="text-sm font-semibold text-foreground">Deterministic runtime compliance — summary</h3>
+      <p className="text-sm text-foreground/90 leading-relaxed border border-primary/15 bg-primary/[0.06] rounded-lg p-3">
+        {narrative}
+      </p>
+      <p className="text-xs text-muted-foreground leading-relaxed">
+        This narrative restates the same verification outcomes the proof engine already recorded; it does not assert
+        formal certification or risk elimination.
+      </p>
+    </section>
+  );
+}
+
 function SummarySection({ pp }: { pp: ProductProof | undefined }) {
   const qvacQ = useQvacIntegrationStatus();
-  const forceLocalSandbox = qvacUiForceLocalSandboxPresentation(qvacQ.data, qvacQ.isLoading);
+  const qvacForceLocalSandbox = qvacUiForceLocalSandboxPresentation(qvacQ.data, qvacQ.isLoading);
+  const forceLocalSandbox =
+    qvacForceLocalSandbox && pp?.anchor_mode !== "solana-devnet" && pp?.anchor_chain !== "solana-devnet";
   const statusVis = proofStatusPresentation(pp?.proof_status ?? null);
   const [verificationStatus, setVerificationStatus] = useState<
     "loading" | "valid" | "invalid" | "not_anchored" | "local_valid" | "error"
@@ -467,7 +525,7 @@ function SummarySection({ pp }: { pp: ProductProof | undefined }) {
       : null;
 
   return (
-    <TruthSection title="A. Summary">
+    <TruthSection title="A. Summary — product proof snapshot (engine fields)">
       {!pp ? (
         <div className="text-sm text-muted-foreground">No data yet</div>
       ) : (
@@ -495,12 +553,23 @@ function SummarySection({ pp }: { pp: ProductProof | undefined }) {
           <TruthRow label="anchor_status" value={truthScalar(pp.anchor_status)} />
           <TruthRow
             label="anchor · mode (summary)"
-            value={truthScalar(forceLocalSandbox ? "sandbox" : (anchorSummaryMeta?.anchor_mode ?? "—"))}
+            value={truthScalar(
+              forceLocalSandbox
+                ? "sandbox"
+                : anchorSummaryMeta?.anchor_mode === "solana-devnet"
+                  ? "solana_devnet"
+                  : (anchorSummaryMeta?.anchor_mode ?? "—"),
+            )}
           />
           <TruthRow
             label="anchor · network (summary)"
             value={truthScalar(
-              anchorSummaryMeta?.network ?? (qvacQ.isLoading ? "Anchor metadata loading…" : "Not anchored yet"),
+              forceLocalSandbox
+                ? "sandbox"
+                : anchorSummaryMeta?.anchor_mode === "solana-devnet"
+                  ? (anchorSummaryMeta?.network ?? "solana-devnet")
+                  : (anchorSummaryMeta?.network ??
+                      (qvacQ.isLoading ? "Anchor metadata loading…" : "Not anchored yet")),
             )}
           />
           <div className="pt-2">
@@ -577,7 +646,11 @@ function SevenAnglesSection({
   angleSlots: ReturnType<typeof mergeProductAnglesDetailOrder>;
 }) {
   return (
-    <TruthSection title="B. Seven angles">
+    <TruthSection title="B. Seven angles — deterministic runtime integrity">
+      <p className="text-xs text-muted-foreground mb-3 leading-relaxed">
+        Each row states what the engine verified for QVAC local runtime compliance, then shows the same evidence fields
+        as before.
+      </p>
       <div className="space-y-4">
         {angleSlots.map((slot) => {
           const a = slot.data;
@@ -593,6 +666,11 @@ function SevenAnglesSection({
           const rc = a.reason_code?.trim() ? a.reason_code : "NOT_EVALUATED";
           const explained = explainAngleReasonCode(rc);
           const baseUx = baselineUxState(a);
+          const copy = angleRuntimeCopy(a.angle);
+          const conformant = angleStatusIsConformant(a.status);
+          const operationalWhy = conformant
+            ? copy.whyPass
+            : `${copy.failOutcome} Engine detail: ${explained.label}`;
           return (
             <div key={slot.angle} className="p-3 rounded-lg border border-border bg-background/50 space-y-2">
               <div className="flex flex-wrap items-center gap-2">
@@ -604,14 +682,29 @@ function SevenAnglesSection({
                   baseline: {baseUx}
                 </Badge>
               </div>
+              <div className="rounded-md border border-border/80 bg-muted/15 p-3 space-y-2 text-sm">
+                <div className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">
+                  What this angle governs
+                </div>
+                <p className="text-sm text-foreground/90 leading-relaxed">{copy.purpose}</p>
+                <p
+                  className={`text-sm font-medium leading-snug ${
+                    conformant
+                      ? "text-emerald-900 dark:text-emerald-100/95"
+                      : "text-destructive"
+                  }`}
+                >
+                  {conformant ? copy.passOutcome : copy.failOutcome}
+                </p>
+              </div>
               <div className="text-xs text-muted-foreground space-y-1">
                 <div>
-                  <span className="font-medium text-foreground">Why: </span>
-                  {explained.label}
+                  <span className="font-medium text-foreground">Operational meaning: </span>
+                  {operationalWhy}
                 </div>
                 <div>
-                  <span className="font-medium text-foreground">What to fix: </span>
-                  {explained.fix}
+                  <span className="font-medium text-foreground">Remediation: </span>
+                  {conformant ? "No remediation required." : explained.fix}
                 </div>
               </div>
               <TruthRow label="reason_code" value={truthScalar(rc)} />

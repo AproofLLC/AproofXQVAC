@@ -1,82 +1,40 @@
-# AProof
+# AProof × QVAC Demo Harness
 
-**AProof** is a deterministic proof engine for system events with verifiable integrity, provenance, and on-chain anchoring.
+**Public deterministic-governance demo:** this monorepo packages a **runnable QVAC integration** with AProof-style **seven-angle verification**, **lineage / traceability**, and **optional Solana devnet anchoring**.
 
-The active monorepo—backend, frontend, shared scripts, and product docs—lives under **[`aproofDEV/`](./aproofDEV)**. Clone or open this repository, then treat **`aproofDEV/`** as the working project root for installs and NPM scripts.
+It is **not** the full production AProof engine, enterprise orchestration stack, or private governance infrastructure. Treat **`aproofDEV/`** as the **project root** for installs, scripts, and docs index.
 
-## Project Structure
+| Start here | Purpose |
+|------------|---------|
+| **[`aproofDEV/README.md`](./aproofDEV/README.md)** | Full harness guide: QVAC (`@qvac/sdk`, local-first), scenarios, angles, anchoring, public boundary |
+| **[`aproofDEV/docs/ARCHITECTURE.md`](./aproofDEV/docs/ARCHITECTURE.md)** | High-level architecture (public-safe diagram) |
+| **[`aproofDEV/docs/QVAC-ANGLES.md`](./aproofDEV/docs/QVAC-ANGLES.md)** | Seven angles, baselines, failure localization |
+| **[`aproofDEV/docs/QVAC-ANCHORING.md`](./aproofDEV/docs/QVAC-ANCHORING.md)** | Sandbox vs devnet; proof validity vs anchor |
+| **[`aproofDEV/PUBLIC_RELEASE_CHECKLIST.md`](./aproofDEV/PUBLIC_RELEASE_CHECKLIST.md)** | Safe publish checklist |
 
-- **`aproofDEV/APROOF`** → backend proof engine ([open folder](./aproofDEV/APROOF))
-- **`aproofDEV/frontend`** → frontend dashboard ([open folder](./aproofDEV/frontend))
-
-Supporting layout:
+## Repository layout
 
 | Path | Role |
 |------|------|
-| [**`aproofDEV/APROOF`**](./aproofDEV/APROOF) | Backend: Fastify API, proof pipeline, ingest, PGlite/Postgres, tests |
-| [**`aproofDEV/frontend`**](./aproofDEV/frontend) | Frontend: Vite + React dashboard (proofs, sandbox, session auth) |
-| [`aproofDEV/docs`](./aproofDEV/docs) | Workspace docs and archived reports |
-| [`aproofDEV/scripts`](./aproofDEV/scripts) | Shared tooling (`dev:stack`, `verify`, PowerShell harnesses, etc.) |
+| **[`aproofDEV/APROOF`](./aproofDEV/APROOF)** | Backend: Fastify API, deterministic proof pipeline, QVAC adapter, optional devnet anchor |
+| **[`aproofDEV/frontend`](./aproofDEV/frontend)** | Vite + React: proofs UI, traceability, anchor metadata |
+| **[`aproofDEV/docs`](./aproofDEV/docs)** | Harness-focused documentation |
+| **[`aproofDEV/scripts`](./aproofDEV/scripts)** | Dev stack, integrity, QVAC harness scripts |
 
-Backend-focused docs also live under [`aproofDEV/APROOF/docs`](./aproofDEV/APROOF/docs).
+## Quick start (working tree root = `aproofDEV/`)
 
-## Quick start
-
-**Prerequisites:** Node.js **20+** (see [`aproofDEV/package.json`](./aproofDEV/package.json)).
-
-### Backend (API)
-
-Default listen port: **`3000`**.
-
-```bash
-cd aproofDEV/APROOF
-npm install
-npm run dev
-```
-
-Local DB defaults to **PGlite** (file-backed under `aproofDEV/APROOF/data/`). Copy [`aproofDEV/APROOF/.env.example`](./aproofDEV/APROOF/.env.example) to `aproofDEV/APROOF/.env` for overrides (never commit secrets).
-
-### Frontend (dashboard)
-
-Dev server (**Vite**): **`5173`** (strict; use only this origin in the browser so the proxy works).
-
-```bash
-cd aproofDEV/frontend
-npm install
-npm run dev
-```
-
-Open **`http://127.0.0.1:5173`** (e.g. **`/app/proofs`**). Do not load the SPA from the raw API URL—use the Vite dev server so API calls proxy correctly.
-
-### Full interactive stack (API + Vite + Devnet preflight)
-
-From **`aproofDEV/`** after `npm install`:
+**Prerequisites:** Node.js **20+**.
 
 ```bash
 cd aproofDEV
 npm install
-npm run stop:stack   # optional: free ports
-npm run dev:stack
+npm run qvac:harness:dev
 ```
 
-This starts the API (typically **`:3000`**) and the UI on **`:5173`**. After startup, run `npm run dev:check` from `aproofDEV/` for health and proxy checks. See **`aproofDEV/README.md`** for the detailed manual workflow (`dev:stack`, Devnet profile, troubleshooting).
+Open **`http://127.0.0.1:5173`** (use Vite only so the API proxy and cookies behave). Optional: `npm run integrity` from `aproofDEV/`.
 
-### Verification & CI
+For API + UI + devnet-profile stack, see **`aproofDEV/README.md`** (`dev:stack`, environment templates).
 
-One-shot verification from **`aproofDEV/`**:
+## License
 
-```bash
-cd aproofDEV
-npm install
-npm run verify
-```
-
-Workflow file: **[`.github/workflows/ci.yml`](./aproofDEV/.github/workflows/ci.yml)** (triggered from paths under **`aproofDEV/`** as configured).
-
-## More documentation
-
-For sandbox behavior, Solana Devnet anchoring, release bundles, deployment, and deep-dive guides, read the workspace README:
-
-- **[`aproofDEV/README.md`](./aproofDEV/README.md)** — full developer guide (paths inside that document are relative to `aproofDEV/`)
-- [`aproofDEV/docs/README.md`](./aproofDEV/docs/README.md)
-- [`aproofDEV/docs/DEPLOYMENT.md`](./aproofDEV/docs/DEPLOYMENT.md)
+See **[`LICENSE`](./LICENSE)** (MIT).

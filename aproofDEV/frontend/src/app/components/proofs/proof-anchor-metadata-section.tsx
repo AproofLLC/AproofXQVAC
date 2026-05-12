@@ -1,5 +1,5 @@
 import type { ProductProof } from "../../../api/types";
-import { normalizeAnchorMetadataFromApi, shortHash } from "../../../api/anchor-metadata";
+import { normalizeAnchorMetadataFromApi } from "../../../api/anchor-metadata";
 import { ANCHOR_DEVNET_FAILURE_EXPLAINER } from "../../../constants/anchor-user-messages";
 import { useQvacIntegrationStatus } from "../../../hooks/useQvacIntegrationStatus";
 import { qvacUiForceLocalSandboxPresentation } from "../../../util/qvac-anchor-ui";
@@ -20,7 +20,14 @@ export function ProofAnchorMetadataSection({
   variant?: "full" | "inline";
 }) {
   const qvacQ = useQvacIntegrationStatus();
-  const forceLocalSandbox = qvacUiForceLocalSandboxPresentation(qvacQ.data, qvacQ.isLoading);
+  const qvacForceLocalSandbox = qvacUiForceLocalSandboxPresentation(qvacQ.data, qvacQ.isLoading);
+  const proofIndicatesDevnet =
+    pp?.anchor_mode === "solana-devnet" ||
+    pp?.anchor_chain === "solana-devnet" ||
+    anchorMetadata.anchor_mode === "solana-devnet" ||
+    anchorMetadata.network === "solana-devnet" ||
+    anchorMetadata.anchor_chain === "solana-devnet";
+  const forceLocalSandbox = qvacForceLocalSandbox && !proofIndicatesDevnet;
   const lifecycle =
     typeof anchorMetadata.anchor_state === "string" ? anchorMetadata.anchor_state : null;
   const ssFromMeta = anchorMetadata.solana_sandbox;
@@ -51,6 +58,17 @@ export function ProofAnchorMetadataSection({
     },
     { forceLocalSandbox },
   );
+  /** Canonical wire-style mode for truth rows (matches backend `anchor_mode` / QVAC effective devnet). */
+  const anchorModeTruth = forceLocalSandbox
+    ? "sandbox"
+    : meta.anchor_mode === "solana-devnet"
+      ? "solana_devnet"
+      : (pp?.anchor_mode as string | undefined) ?? meta.anchor_mode ?? "—";
+  const networkTruth = forceLocalSandbox
+    ? "sandbox"
+    : meta.anchor_mode === "solana-devnet"
+      ? (meta.network ?? "solana-devnet")
+      : (meta.network ?? "Not anchored yet");
   const isRealDevnetTx = !forceLocalSandbox && meta.anchor_mode === "solana-devnet" && Boolean(meta.tx_signature);
   const isConfirmationPending =
     pp?.anchor_status === "confirmation_pending" || meta.status === "confirmation_pending";
@@ -104,24 +122,6 @@ export function ProofAnchorMetadataSection({
               : meta.status === "disabled"
                 ? "Anchor disabled"
                 : "Not anchored yet";
-  const anchorModeRow =
-    forceLocalSandbox || meta.network === "solana-sandbox" || meta.anchor_mode === "sandbox"
-      ? "sandbox"
-      : isConfirmationPending && meta.anchor_mode === "solana-devnet"
-        ? "Solana devnet (confirmation in progress)"
-      : isRealDevnetTx && meta.status === "confirmed"
-        ? "Solana devnet"
-        : meta.anchor_mode === "solana-devnet"
-          ? "Solana devnet (no on-chain transaction yet)"
-          : meta.status === "mocked" || meta.network === "mock"
-            ? "Local demo / mock"
-            : meta.status === "pending" || pp?.anchor_status === "anchor_pending"
-              ? "Anchor pending"
-              : meta.status === "failed"
-                ? "Anchor failed"
-                : meta.status === "disabled"
-                  ? "Anchor disabled"
-                  : "Not anchored yet";
   const explorerDisplayHref =
     !forceLocalSandbox &&
     Boolean(meta.tx_signature?.trim()) &&
@@ -200,14 +200,9 @@ export function ProofAnchorMetadataSection({
           <TruthRow label="anchor_status" value={truthScalar(pp.anchor_status)} />
           <TruthRow label="anchor_failure_step" value={truthScalar(pp.anchor_failure_step ?? null)} />
           <TruthRow label="anchor_on_chain_slot" value={truthScalar(pp.anchor_on_chain_slot ?? null)} />
-          <TruthRow label="Anchor mode" value={truthScalar(anchorModeRow)} />
+          <TruthRow label="Anchor mode" value={truthScalar(anchorModeTruth)} />
           <TruthRow label="status" value={truthScalar(meta.status)} />
-          <TruthRow
-            label="network"
-            value={truthScalar(
-              forceLocalSandbox ? "sandbox" : meta.network ?? (meta.anchor_mode === "solana-devnet" ? "solana-devnet" : "Not anchored yet"),
-            )}
-          />
+          <TruthRow label="network" value={truthScalar(networkTruth)} />
           <TruthRow label="root_hash" value={truthScalar(meta.root_hash ?? "Not anchored yet")} />
           <TruthRow label="proof_count" value={truthScalar(meta.proof_count)} />
           <TruthRow
@@ -216,7 +211,7 @@ export function ProofAnchorMetadataSection({
               forceLocalSandbox
                 ? "No Solana transaction"
                 : meta.tx_signature?.trim()
-                  ? shortHash(meta.tx_signature)
+                  ? meta.tx_signature
                   : "No Solana transaction",
             )}
           />
@@ -244,7 +239,7 @@ export function ProofAnchorMetadataSection({
                 label="wallet_public_key"
                 value={truthScalar(
                   isRealDevnetTx && meta.wallet_public_key
-                    ? shortHash(meta.wallet_public_key)
+                    ? meta.wallet_public_key
                     : meta.anchor_mode === "solana-devnet"
                       ? "No on-chain transaction yet"
                       : "Not anchored yet",

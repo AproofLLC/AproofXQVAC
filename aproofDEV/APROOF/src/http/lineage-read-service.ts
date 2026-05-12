@@ -42,6 +42,8 @@ export type AnchorMapping = {
   wallet_public_key: string | null;
   status: string;
   confirmation_status: string | null;
+  on_chain_slot: string | null;
+  failure_step: string | null;
   anchored_at: string | null;
   anchor_metadata: CanonicalAnchorMetadata;
 };
@@ -218,6 +220,8 @@ export async function getLineageDetail(
           explorerUrl: anchorBatches.explorerUrl,
           walletPublicKey: anchorBatches.walletPublicKey,
           confirmationStatus: anchorBatches.confirmationStatus,
+          onChainSlot: anchorBatches.onChainSlot,
+          rpcFailureStep: anchorBatches.rpcFailureStep,
           status: anchorBatches.status,
           anchoredAt: anchorBatches.anchoredAt,
           proofCount: anchorBatches.proofCount,
@@ -286,6 +290,8 @@ export async function getLineageDetail(
       wallet_public_key: batch?.walletPublicKey ?? null,
       status: batch ? String(batch.status) : "pending",
       confirmation_status: batch?.confirmationStatus ?? null,
+      on_chain_slot: batch?.onChainSlot ?? null,
+      failure_step: batch?.rpcFailureStep ?? null,
       anchored_at: batch?.anchoredAt ? new Date(batch.anchoredAt).toISOString() : null,
       anchor_metadata: normalizeAnchorMetadata(
         {
@@ -302,9 +308,11 @@ export async function getLineageDetail(
           wallet_public_key: batch?.walletPublicKey ?? null,
           status: batch ? String(batch.status) : "pending",
           confirmation_status: batch?.confirmationStatus ?? null,
+          on_chain_slot: batch?.onChainSlot ?? null,
           anchored_at: batch?.anchoredAt ? new Date(batch.anchoredAt).toISOString() : null,
           created_at: batch?.createdAt ? batch.createdAt.toISOString() : null,
           error_message: batch?.errorMessage ?? null,
+          failure_step: batch?.rpcFailureStep ?? null,
         },
         { anchoringEnabled: batch?.anchorMode === "solana-devnet" },
       ),

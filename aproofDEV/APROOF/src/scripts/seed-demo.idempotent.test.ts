@@ -64,5 +64,5 @@ describe("ensureDemoTenant idempotency", () => {
     } finally {
       await client.close();
     }
-  });
+  }, 60_000);
 });

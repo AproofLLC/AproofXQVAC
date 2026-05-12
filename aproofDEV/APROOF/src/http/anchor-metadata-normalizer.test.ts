@@ -61,7 +61,7 @@ describe("normalizeAnchorMetadata", () => {
       anchor_status: "anchored",
     });
     expect(out.network).toBe("solana-devnet");
-    expect(out.cluster).toBeNull();
+    expect(out.cluster).toBe("devnet");
   });
 
   it("returns pending when missing anchor in devnet mode", () => {

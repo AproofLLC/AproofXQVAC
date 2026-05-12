@@ -257,4 +257,63 @@ describe("ProofAnchorMetadataSection", () => {
     );
     expect(screen.getByText("Local sandbox simulated signature")).toBeInTheDocument();
   });
+
+  it("devnet proof overrides force-local when QVAC status reports local_sandbox but proof has solana-devnet (success)", () => {
+    const devnetPp = {
+      ...pp,
+      proof_status: "verified",
+      anchor_status: "anchored",
+      anchor_chain: "solana-devnet",
+      anchor_mode: "solana-devnet",
+      anchor_tx_hash: "5".repeat(88),
+      anchor_explorer_url: "https://explorer.solana.com/tx/abc?cluster=devnet",
+      anchor_wallet_public_key: "9".repeat(44),
+      anchor_confirmation_status: "confirmed",
+    };
+    renderWithQvacStatus(
+      <ProofAnchorMetadataSection
+        pp={devnetPp as unknown as ProductProof}
+        anchorMetadata={{
+          anchor_mode: "solana-devnet",
+          status: "confirmed",
+          tx_signature: devnetPp.anchor_tx_hash,
+          explorer_url: devnetPp.anchor_explorer_url,
+          wallet_public_key: devnetPp.anchor_wallet_public_key,
+          confirmation_status: "confirmed",
+        }}
+      />,
+      { demo_mode: "local", anchor_display: "local_sandbox", effective_qvac_anchor_mode: "local_sandbox" },
+    );
+    expect(screen.queryByText("Local sandbox anchor")).not.toBeInTheDocument();
+    expect(screen.getByText("Proof → Batch Root → Solana Devnet Tx")).toBeInTheDocument();
+    expect(screen.getByText("Anchored on Solana Devnet")).toBeInTheDocument();
+  });
+
+  it("devnet proof overrides force-local when QVAC status reports local_sandbox but proof has solana-devnet (failure)", () => {
+    const devnetFailPp: ProductProof = {
+      ...pp,
+      anchor_status: "anchor_failed",
+      anchor_chain: "solana-devnet",
+      anchor_mode: "solana-devnet",
+      anchor_tx_hash: null,
+      anchor_error_message: "Solana devnet RPC unavailable.",
+      solana_sandbox: undefined,
+    };
+    renderWithQvacStatus(
+      <ProofAnchorMetadataSection
+        pp={devnetFailPp}
+        anchorMetadata={{
+          anchor_mode: "solana-devnet",
+          status: "failed",
+          network: "solana-devnet",
+          error_message: devnetFailPp.anchor_error_message ?? undefined,
+        }}
+      />,
+      { demo_mode: "local", anchor_display: "local_sandbox", effective_qvac_anchor_mode: "local_sandbox" },
+    );
+    expect(screen.queryByText("Local sandbox anchor")).not.toBeInTheDocument();
+    expect(screen.queryByText("Proof → Batch Root → Local Sandbox Anchor")).not.toBeInTheDocument();
+    expect(screen.getByText("Proof → Batch Root → Solana Devnet Attempt")).toBeInTheDocument();
+    expect(screen.getByText("Solana devnet anchor failed")).toBeInTheDocument();
+  });
 });

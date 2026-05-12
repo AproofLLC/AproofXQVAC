@@ -23,7 +23,7 @@ import {
   simulatedSignatureFromBatchHash,
   simulatedSlotFromBatchHash,
 } from "./solana-simulated-attestation.js";
-import { resolveCoordinatorEffectiveAnchorMode, resolveEffectiveQvacAnchorMode } from "../qvac/qvac-demo-mode-env.js";
+import { resolveCoordinatorEffectiveAnchorMode } from "../qvac/qvac-demo-mode-env.js";
 import { isQvacSandboxSubject, QVAC_SANDBOX_BASELINE_ID, type QvacSandboxSubjectHints } from "../qvac/qvac-sandbox-constants.js";
 const ANCHOR_DEBUG = process.env.APROOF_ANCHOR_DEBUG === "1";
 
@@ -250,7 +250,7 @@ export async function runSandboxAnchorCoordinatorForSubject(
         nextStatus = "failed";
         errorMessage =
           "SOLANA_CONFIG_INVALID: ANCHOR_MODE must be solana-devnet when EFFECTIVE_QVAC_ANCHOR_MODE=solana_devnet. " +
-          "Set APROOF_QVAC_DEMO_MODE=local to use local sandbox only, or set ANCHOR_MODE=solana-devnet.";
+          "Unset ANCHOR_MODE or set it to mock/sandbox for local sandbox, or set ANCHOR_MODE=solana-devnet for real devnet.";
         confirmationStatus = null;
         if (ANCHOR_DEBUG) {
           console.warn(
@@ -259,12 +259,6 @@ export async function runSandboxAnchorCoordinatorForSubject(
           );
         }
       } else {
-        if (
-          isQvacSandboxSubject(sub.externalKey, sub.id, params.environmentId, qvacHints) &&
-          resolveEffectiveQvacAnchorMode(process.env) !== "solana_devnet"
-        ) {
-          throw new Error("QVAC sandbox mode attempted real Solana devnet transport");
-        }
         try {
           const config = resolveSolanaDevnetConfig();
           const t0 = Date.now();

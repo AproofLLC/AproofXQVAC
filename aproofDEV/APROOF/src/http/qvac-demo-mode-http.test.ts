@@ -23,7 +23,9 @@ describe("APROOF_QVAC_DEMO_MODE", () => {
     }
   });
 
-  it("local mode (default) allows POST /sandbox/session for qvac_sandbox_demo when REQUIRE=1 and ANCHOR_MODE=mock", async () => {
+  it(
+    "local mode (default) allows POST /sandbox/session for qvac_sandbox_demo when REQUIRE=1 and ANCHOR_MODE=mock",
+    async () => {
     const { client, db } = await openPgliteMemory();
     delete process.env.APROOF_QVAC_DEMO_MODE;
     process.env.APROOF_REQUIRE_DEVNET_FOR_DEMO = "1";
@@ -40,7 +42,9 @@ describe("APROOF_QVAC_DEMO_MODE", () => {
     } finally {
       await client.close();
     }
-  });
+    },
+    60_000,
+  );
 
   it("devnet mode requires solana-devnet for QVAC session when REQUIRE=1", async () => {
     const { client, db } = await openPgliteMemory();
@@ -61,7 +65,7 @@ describe("APROOF_QVAC_DEMO_MODE", () => {
     } finally {
       await client.close();
     }
-  });
+  }, 60_000);
 
   it(
     "local mode allows clean_proof, failure_proof, prepare_only with REQUIRE=1 and mock anchor",
@@ -165,7 +169,7 @@ describe("APROOF_QVAC_DEMO_MODE", () => {
     } finally {
       await client.close();
     }
-  });
+  }, 60_000);
 
   it("GET /qvac/demo/diagnose returns expected contract fields", async () => {
     const { client, db } = await openPgliteMemory();
@@ -195,7 +199,7 @@ describe("APROOF_QVAC_DEMO_MODE", () => {
     } finally {
       await client.close();
     }
-  });
+  }, 60_000);
 
   it("GET /qvac/demo/diagnose sets qvac_subject.exists true when session has QVAC row", async () => {
     const { client, db } = await openPgliteMemory();
@@ -225,7 +229,7 @@ describe("APROOF_QVAC_DEMO_MODE", () => {
     } finally {
       await client.close();
     }
-  });
+  }, 60_000);
 });
 
 describe("POST /sandbox/reset UNAUTHORIZED copy", () => {

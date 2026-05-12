@@ -35,8 +35,23 @@ async function main() {
   const env = { ...process.env };
   env.ANCHOR_MODE = "solana-devnet";
   env.SOLANA_CLUSTER = "devnet";
+  env.APROOF_QVAC_DEMO_MODE = "devnet";
+  env.APROOF_PORT = env.APROOF_PORT?.trim() || "3000";
+  env.APROOF_DB_MODE = env.APROOF_DB_MODE?.trim() || "pglite";
   env.APROOF_REQUIRE_DEVNET_FOR_DEMO = "1";
-  console.log("[dev:stack:profile] Starting devnet-secure profile (ANCHOR_MODE=solana-devnet).");
+  if (!env.SOLANA_RPC_URL?.trim() && !env.SOLANA_DEVNET_RPC_URL?.trim()) {
+    env.SOLANA_RPC_URL = "https://api.devnet.solana.com";
+  }
+  if (env.SOLANA_AUTO_AIRDROP_DEVNET === undefined || env.SOLANA_AUTO_AIRDROP_DEVNET === "") {
+    env.SOLANA_AUTO_AIRDROP_DEVNET = "true";
+  }
+  if (env.SOLANA_AUTOCREATE_DEVNET_WALLET === undefined || env.SOLANA_AUTOCREATE_DEVNET_WALLET === "") {
+    env.SOLANA_AUTOCREATE_DEVNET_WALLET = "true";
+  }
+  if (!env.SOLANA_TARGET_BALANCE_SOL?.trim()) {
+    env.SOLANA_TARGET_BALANCE_SOL = "1";
+  }
+  console.log("[dev:stack:profile] Starting devnet-secure profile (ANCHOR_MODE=solana-devnet, QVAC demo=devnet).");
   if (skipDevnetSmoke) {
     console.warn(
       "[dev:stack:profile] Skipping Devnet preflight (--skip-devnet-smoke). Solana RPC may still be used at runtime.",

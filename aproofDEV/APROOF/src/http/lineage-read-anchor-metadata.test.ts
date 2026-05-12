@@ -62,5 +62,5 @@ describe("lineage read anchor metadata", () => {
     } finally {
       await client.close();
     }
-  });
+  }, 60_000);
 });

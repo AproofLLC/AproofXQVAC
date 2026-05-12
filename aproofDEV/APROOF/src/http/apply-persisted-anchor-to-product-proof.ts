@@ -97,28 +97,18 @@ export async function applyPersistedAnchorToProductProof(
 
     const primaryRow =
       primaryBatchId !== null ? batchRows.find((b) => b.id === primaryBatchId) : undefined;
-    const sandboxConfirmedRows = batchRows.filter(
-      (b) => b.chainName === SOLANA_SANDBOX_ROUTE && b.status === "confirmed",
-    );
-    const staleFailedDevnetPrimary =
-      primaryRow?.chainName === "solana-devnet" &&
-      primaryRow?.status === "failed" &&
-      sandboxConfirmedRows.length > 0;
 
-    if (primaryRow && !staleFailedDevnetPrimary) {
+    if (primaryRow) {
       row = primaryRow;
     } else {
       const ranked = [...batchRows].sort((a, b) => {
-        const aSb = a.chainName === SOLANA_SANDBOX_ROUTE ? 1 : 0;
-        const bSb = b.chainName === SOLANA_SANDBOX_ROUTE ? 1 : 0;
-        if (aSb !== bSb) return bSb - aSb;
+        const aDevnet = a.chainName === "solana-devnet" ? 1 : 0;
+        const bDevnet = b.chainName === "solana-devnet" ? 1 : 0;
+        if (aDevnet !== bDevnet) return bDevnet - aDevnet;
         const rankStatus = (s: string) =>
-          s === "confirmed" ? 4 : s === "submitted" ? 3 : s === "failed" ? 0 : 2;
+          s === "confirmed" ? 4 : s === "submitted" ? 3 : s === "failed" ? 1 : 2;
         const rs = rankStatus(a.status) - rankStatus(b.status);
         if (rs !== 0) return -rs;
-        const aDevFail = a.chainName === "solana-devnet" && a.status === "failed" ? 1 : 0;
-        const bDevFail = b.chainName === "solana-devnet" && b.status === "failed" ? 1 : 0;
-        if (aDevFail !== bDevFail) return aDevFail - bDevFail;
         if (b.proofCount !== a.proofCount) return b.proofCount - a.proofCount;
         if (a.id === primaryBatchId) return -1;
         if (b.id === primaryBatchId) return 1;
